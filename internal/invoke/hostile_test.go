@@ -3,6 +3,7 @@ package invoke
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -619,5 +620,230 @@ func TestRC23ACommandThatNeedsANewerSchemaIsExit6(t *testing.T) {
 	// The command beside the one zae cannot read runs.
 	if code, _, errs := f.zae(t, "portal", "people"); code != exitcode.OK {
 		t.Errorf("one command zae cannot read takes no other with it: %d %q", code, errs)
+	}
+}
+
+// R.C23, a hostile case: a secret input that would go into an address is not
+// sent there. A command that declares one in the path or in the query, names
+// one in a path, or has no body to carry it, is not run: nothing is sent, no
+// secret is asked for and no file read. A path and a query are written into
+// every log on their way; a secret goes into a body.
+func TestRC23ASecretInputInAnAddressIsNotRun(t *testing.T) {
+	const secret = "s3cret-for-the-test"
+	for name, command := range map[string]string{
+		"in the query":           `{"name": "set", "summary": "", "method": "PATCH", "path": "/api/set", "params": [{"name": "password", "in": "query", "secret": true, "required": true}]}`,
+		"in the path":            `{"name": "set", "summary": "", "method": "PATCH", "path": "/api/set/{password}", "params": [{"name": "password", "in": "path", "secret": true, "required": true}]}`,
+		"in its path, unsaid":    `{"name": "set", "summary": "", "method": "PATCH", "path": "/api/set/{password}", "params": [{"name": "password", "secret": true, "required": true}]}`,
+		"in its path's query":    `{"name": "set", "summary": "", "method": "PATCH", "path": "/api/set?p={password}", "params": [{"name": "password", "in": "body", "secret": true, "required": true}]}`,
+		"in its plan's path":     `{"name": "set", "summary": "", "method": "PATCH", "path": "/api/set", "params": [{"name": "password", "secret": true, "required": true}], "confirm": {"plan": {"path": "/api/plan/{password}"}}}`,
+		"in its wait's path":     `{"name": "set", "summary": "", "method": "PATCH", "path": "/api/set", "params": [{"name": "password", "secret": true, "required": true}], "wait": {"read": {"path": "/api/state?p={password}"}}}`,
+		"in its stream's path":   `{"name": "set", "summary": "", "method": "GET", "path": "/api/set", "params": [{"name": "password", "in": "body", "secret": true, "required": true}], "body": {"p": "{password}"}, "output": {"follow": {"stream": "/api/events/{password}"}}}`,
+		"a GET, with no body":    `{"name": "set", "summary": "", "method": "GET", "path": "/api/set", "params": [{"name": "password", "secret": true, "required": true}]}`,
+		"no method, and no body": `{"name": "set", "summary": "", "path": "/api/set", "params": [{"name": "password", "in": "body", "secret": true, "required": true}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(instance.TokenEnv, "the-bearer")
+			f := instanceOf(t, document(addon("sample", command)))
+			f.fallback = func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{}`) }
+			opened := filesOpened(t)
+			asked := secretTyped(t, secret)
+			piped(t, "")
+			for _, args := range [][]string{{"set", "--password-file", writeFile(t, secret), "--yes"}, {"set", "--yes"}, {"set", "--password"}} {
+				code, out, errs := f.zae(t, "sample", args...)
+				want := "zae: sample set declares the secret password where an address would carry it, and zae sends a secret in a body alone; nothing was sent"
+				if code != exitcode.Failed || strings.TrimSpace(errs) != want || out != "" {
+					t.Errorf("zae sample %v: want exit 1 and %q, got %d %q %q", args[:1], want, code, out, errs)
+				}
+			}
+			f.nothingSent(t)
+			if len(*opened) != 0 || *asked != 0 {
+				t.Errorf("no secret is read or asked for: %d files, %d questions", len(*opened), *asked)
+			}
+		})
+	}
+
+	// A secret that says nothing of where it goes is sent in the body, and
+	// never in the query — also where the command declares no body.
+	t.Setenv(instance.TokenEnv, "the-bearer")
+	f := instanceOf(t, document(addon("sample",
+		`{"name": "set", "summary": "", "method": "PATCH", "path": "/api/set/{id}", "params": [{"name": "id", "positional": true}, {"name": "host"}, {"name": "password", "secret": true}]}`)))
+	f.fallback = func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{}`) }
+	if code, _, errs := f.zae(t, "sample", "set", "7", "--host", "smtp.example.org", "--password-file", writeFile(t, secret)); code != exitcode.OK {
+		t.Fatalf("%d %q", code, errs)
+	}
+	calls := f.only(t, "PATCH /api/portal/apps/sample/api/set/7")
+	if calls[0].body != `{"password":"`+secret+`"}` || calls[0].query != "host=smtp.example.org" {
+		t.Errorf("the secret is in the body, and the input that is none in the query: %q ?%s", calls[0].body, calls[0].query)
+	}
+}
+
+// R.C23, a hostile case: the word after a secret's flag is not taken. The
+// flag takes no value, so a secret typed after it would be taken for an
+// argument, shown in the plan and sent as one: zae refuses the line, and
+// does not repeat the word.
+func TestRC23TheWordAfterASecretsFlagIsNotTaken(t *testing.T) {
+	const typed = "hunter2-typed-by-mistake"
+	t.Setenv(instance.TokenEnv, "the-bearer")
+	f := instanceOf(t, document(addon("sample", `{"name": "set", "summary": "sets a password", "method": "POST", "path": "/api/set",
+	  "params": [{"name": "user", "in": "body", "positional": true}, {"name": "note", "in": "body"}, {"name": "password", "in": "body", "secret": true}],
+	  "confirm": {}}`)))
+	f.fallback = func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{}`) }
+	asked := secretTyped(t, "the-one-asked-for")
+	for _, args := range [][]string{
+		{"set", "--password", typed}, {"set", "mia", "--password", typed}, {"set", "--password", typed, "--yes"},
+		{"set", "--note", "x", "--password", typed, "--note", "y"}, {"set", "--password", "-"},
+	} {
+		person(t, "y\n")
+		code, out, errs := f.zae(t, "sample", args...)
+		if code != exitcode.Usage || !strings.Contains(errs, "--password takes no value, and the word after it is neither taken nor sent") {
+			t.Errorf("zae sample %v: want exit 2 and the usage line for it, got %d %q", args[:1], code, errs)
+		}
+		noSecret(t, typed, out, errs)
+	}
+	f.nothingSent(t)
+	if *asked != 0 {
+		t.Errorf("nothing is asked for on a line zae refuses: %d questions", *asked)
+	}
+	// The flag last, before another flag, or before the end of the flags:
+	// the secret is asked for.
+	for _, args := range [][]string{{"set", "mia", "--password"}, {"set", "--password", "--note", "x", "mia"}, {"set", "--password", "--", "mia"}} {
+		person(t, "y\n")
+		// --url first: what follows a -- is an argument.
+		if code, _, errs := capture(t, func() int { return Run("sample", append([]string{"--url", f.URL}, args...)) }); code != exitcode.OK {
+			t.Errorf("zae sample %v: %d %q", args, code, errs)
+		}
+	}
+	for _, c := range f.got() {
+		if c.body != `{"user":"mia","password":"the-one-asked-for"}` && c.body != `{"user":"mia","note":"x","password":"the-one-asked-for"}` {
+			t.Errorf("what is sent is the argument and the secret asked for: %s", c.body)
+		}
+	}
+}
+
+// R.C23, a hostile case: what can't be got back is typed, or not done. Where
+// the value that has to be typed is not there — the plan's answer does not
+// hold it, the input was not given — the question does not become one that
+// y answers: zae refuses, and nothing is sent.
+func TestRC23AQuestionThatAsksForAValueDoesNotWeaken(t *testing.T) {
+	const commands = `
+	  {"name": "remove", "summary": "removes a thing", "method": "DELETE", "path": "/api/things/{id}",
+	   "params": [{"name": "id", "in": "path", "positional": true, "required": true}],
+	   "confirm": {"plan": {"path": "/api/things/{id}/removal"}, "type": {"plan": "title"}}},
+	  {"name": "wipe", "summary": "wipes a library", "method": "POST", "path": "/api/wipe",
+	   "params": [{"name": "library", "in": "body"}, {"name": "apiKey", "in": "body", "secret": true}],
+	   "confirm": {"type": {"input": "library"}}},
+	  {"name": "reset", "summary": "resets with a key", "method": "POST", "path": "/api/reset",
+	   "params": [{"name": "apiKey", "in": "body", "secret": true}], "confirm": {"type": {"input": "apiKey"}}},
+	  {"name": "empty", "summary": "", "method": "POST", "path": "/api/empty", "confirm": {"type": {}}}`
+	t.Setenv(instance.TokenEnv, "the-bearer")
+	f := instanceOf(t, document(addon("sample", commands)))
+	plan := `{"files": 3}`
+	f.on("GET /api/portal/apps/sample/api/things/7/removal", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, plan) })
+	f.fallback = func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{}`) }
+	secretTyped(t, "the-key")
+	for name, c := range map[string]struct {
+		args []string
+		why  string
+		sent []string
+	}{
+		"the plan's answer lacks it":  {[]string{"remove", "7"}, "the plan's answer holds no title", []string{"GET /api/portal/apps/sample/api/things/7/removal"}},
+		"the input was not given":     {[]string{"wipe"}, "the input library was not given", nil},
+		"the input is a secret":       {[]string{"reset", "--api-key"}, "the input apiKey is a secret", nil},
+		"the question names no value": {[]string{"empty"}, "names no value", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f.mu.Lock()
+			f.calls = nil
+			f.mu.Unlock()
+			person(t, "y\nyes\n\n")
+			code, out, errs := f.zae(t, "sample", c.args...)
+			if code != exitcode.Failed || !strings.Contains(errs, "asks for a value to be typed before it goes on, and "+c.why) || !strings.Contains(errs, "nothing was sent") {
+				t.Errorf("want exit 1 and the line for it, got %d %q", code, errs)
+			}
+			if strings.Contains(out, "go on?") || strings.Contains(out, "to go on:") {
+				t.Errorf("no question is asked in its place: %q", out)
+			}
+			noSecret(t, "the-key", out, errs)
+			f.only(t, c.sent...)
+		})
+	}
+	// With the value there, it is asked for; and --yes goes on without
+	// asking, as a script says it knows.
+	plan = `{"files": 3, "title": "An Invented Title"}`
+	person(t, "An Invented Title\n")
+	if code, out, _ := f.zae(t, "sample", "remove", "7"); code != exitcode.OK || !strings.Contains(out, "type An Invented Title to go on:") {
+		t.Errorf("the value is asked for: %d %q", code, out)
+	}
+	piped(t, "")
+	if code, _, errs := f.zae(t, "sample", "wipe", "--yes"); code != exitcode.OK {
+		t.Errorf("--yes goes on without asking: %d %q", code, errs)
+	}
+}
+
+// R.C23, a hostile case: a read — of a plan, of a wait — that declares a body
+// which is no GraphQL query is not made, and the command is not run. A read
+// is made before the question and again and again while zae waits: it
+// changes nothing.
+func TestRC23AReadThatIsNoQueryIsNotMade(t *testing.T) {
+	for name, read := range map[string]string{
+		"a plan by a mutation":                `"confirm": {"plan": {"body": {"query": "mutation { remove(id: 7) }", "result": "remove"}}}`,
+		"a wait by a mutation":                `"wait": {"read": {"body": {"query": "mutation M { retry { id } }", "result": "retry"}}}`,
+		"a plan by a query and a mutation":    `"confirm": {"plan": {"body": {"query": "{ plan { title } } mutation { remove }", "result": "plan"}}}`,
+		"a plan by a body that is no GraphQL": `"confirm": {"plan": {"path": "/api/remove", "body": {"id": 7}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(instance.TokenEnv, "the-bearer")
+			f := instanceOf(t, document(platform("catalog", "/api/manage", `{"name": "x", "summary": "", "method": "POST", "path": "/query", `+read+`}`)))
+			f.fallback = func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"data": {}}`) }
+			piped(t, "")
+			code, out, errs := f.zae(t, "catalog", "x", "--yes")
+			if code != exitcode.Failed || !strings.Contains(errs, "that is neither a GET nor a GraphQL query, and a read changes nothing; nothing was sent") || out != "" {
+				t.Errorf("want exit 1 and the line for it, got %d %q %q", code, out, errs)
+			}
+			f.nothingSent(t)
+		})
+	}
+	// A plan by a query is read.
+	t.Setenv(instance.TokenEnv, "the-bearer")
+	f := instanceOf(t, document(platform("catalog", "/api/manage", `{"name": "x", "summary": "", "method": "POST", "path": "/query",
+	  "body": {"query": "mutation { remove(id: 7) }", "result": "remove"},
+	  "confirm": {"plan": {"body": {"query": "query { plan(id: 7) { title } }", "result": "plan"}}}}`)))
+	var bodies []string
+	f.on("POST /api/manage/query", func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(b))
+		fmt.Fprint(w, `{"data": {"plan": {"title": "An Invented Title"}, "remove": true}}`)
+	})
+	piped(t, "")
+	if code, out, errs := f.zae(t, "catalog", "x", "--yes"); code != exitcode.OK || !strings.Contains(out, "An Invented Title") {
+		t.Errorf("a plan by a GraphQL query is read and shown: %d %q %q", code, out, errs)
+	}
+	if len(bodies) != 2 || !strings.Contains(bodies[0], "query { plan") || !strings.Contains(bodies[1], "mutation { remove") {
+		t.Errorf("the plan's query, then the command's own call, once each: %v", bodies)
+	}
+}
+
+// R.C23, a hostile case: a service called by a word zae keeps for a command
+// of its own is not offered, whichever document names it: a portal-api older
+// than the rules leaves none of them out, and `zae require login` must not
+// say the instance offers what `zae login` would never run.
+func TestRC23AServiceCalledByAWordZaeKeepsIsNotOffered(t *testing.T) {
+	for _, word := range []string{"login", "logout", "whoami", "doctor", "discover", "require", "addon", "platform", "setup", "debug", "version", "help", "backup", "machine"} {
+		for name, doc := range map[string]string{
+			"a document of version 1": `{"capabilityVersion": 1, "services": [{"service": "` + word + `", "kind": "addon", "commands": [{"name": "x", "summary": "", "method": "GET", "path": "/api/x"}]}]}`,
+			"a document of version 2": document(addon(word, `{"name": "x", "summary": "", "method": "GET", "path": "/api/x"}`)),
+		} {
+			f := instanceOf(t, doc)
+			for _, spec := range []string{word, word + ".x"} {
+				code, out, errs := capture(t, func() int { return Require([]string{spec, "--url", f.URL}) })
+				if code != exitcode.NotOffered || out != "" || !strings.Contains(errs, "is a word zae keeps for commands of its own") {
+					t.Errorf("%s: require %s = %d %q, want 3 and the line for a word zae keeps", name, spec, code, errs)
+				}
+			}
+			if code, _, _ := f.zae(t, word, "x"); code != exitcode.NotOffered {
+				t.Errorf("%s: zae %s x through the declared surface = %d, want 3", name, word, code)
+			}
+			f.nothingSent(t)
+		}
 	}
 }

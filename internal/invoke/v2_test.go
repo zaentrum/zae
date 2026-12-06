@@ -632,33 +632,95 @@ func TestRC23APlatformServiceIsCalledAtItsBase(t *testing.T) {
 	}
 }
 
-// R.C23: no line of zae's holds a secret, wherever a descriptor puts it. One
-// that goes into the path or the query is part of the address, which Go
-// names in a failed request's error and zae names where a route answers 404.
-func TestRC23ASecretInAnAddressIsNotPrinted(t *testing.T) {
-	const secret = "s3cret-in-the-address"
-	f := instanceOf(t, document(addon("sample",
-		`{"name": "gone", "summary": "", "method": "GET", "path": "/api/keys/{apiKey}/gone", "params": [{"name": "apiKey", "in": "path", "secret": true, "required": true}]}`,
-		`{"name": "dropped", "summary": "", "method": "GET", "path": "/api/dropped", "params": [{"name": "apiKey", "in": "query", "secret": true, "required": true}]}`,
-		`{"name": "refused", "summary": "", "method": "GET", "path": "/api/refused", "params": [{"name": "apiKey", "in": "query", "secret": true, "required": true}]}`)))
-	f.on("GET /api/portal/apps/sample/api/dropped", func(w http.ResponseWriter, r *http.Request) {
-		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
-			conn.Close()
+// echoes is a route that refuses with what it was sent in its answer, as a
+// careless service does: in the error of a JSON answer, as a text, as the
+// JSON it was sent, on one line, or with the line breaks a form sends, with
+// padding before it so that the echo lies where a line is cut.
+func echoes(how string, padding int) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		sent, _ := io.ReadAll(r.Body)
+		v, _ := parseJSON(sent)
+		key, _ := at(v, "key").(string)
+		pad := strings.Repeat("x", padding)
+		w.WriteHeader(http.StatusBadRequest)
+		switch how {
+		case "in a JSON error":
+			fmt.Fprintf(w, `{"error": %s}`, encode(pad+" invalid key: "+key))
+		case "as a text":
+			fmt.Fprint(w, pad+" invalid key: "+key)
+		case "as the JSON it was sent":
+			fmt.Fprintf(w, `{"pad": %q, "sent": %s}`, pad, sent)
+		case "on one line":
+			fmt.Fprint(w, pad+" invalid key: "+strings.Join(strings.Fields(key), " "))
+		case "with the line breaks of a form":
+			fmt.Fprint(w, pad+" invalid key: "+strings.ReplaceAll(key, "\n", "\r\n"))
 		}
-	})
-	f.on("GET /api/portal/apps/sample/api/refused", func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "no such key: "+r.URL.RawQuery, http.StatusBadRequest)
-	})
-	file := writeFile(t, secret+"\n")
-	for command, want := range map[string]int{"gone": exitcode.Failed, "dropped": exitcode.Undetermined, "refused": exitcode.Failed} {
-		code, out, errs := f.zae(t, "sample", command, "--api-key-file", file)
-		if code != want || errs == "" {
-			t.Errorf("%s: want exit %d and a line that says why, got %d %q", command, want, code, errs)
-		}
-		noSecret(t, secret, out, errs)
 	}
-	if calls := f.got(); len(calls) < 3 || !strings.Contains(calls[0].path+calls[1].path+calls[2].path+calls[0].query+calls[1].query+calls[2].query, secret) {
-		t.Errorf("the secret is sent where the descriptor puts it: %v", calls)
+}
+
+// R.C23: a secret is taken out of what a service says back before the line
+// is made one line and before it is cut to its length — whatever the secret
+// holds: line breaks, as a key read from a file does, a tab, two spaces — and
+// in each form a service may say it back in. Shortened first, a line would
+// end in half a secret.
+func TestRC23ASecretIsTakenOutOfARefusalBeforeTheLineIsShortened(t *testing.T) {
+	for name, secret := range map[string]string{
+		"a key of several lines": "line-one-of-the-key\nAAAABBBBCCCCDDDD\nEEEEFFFFGGGGHHHH\nlast-line-of-the-key",
+		"two spaces":             "correct  horse  battery  staple",
+		"a tab":                  "pass\tword-xyz-12345",
+		"a quote and a slash":    `pa"ss\word<&>-67890`,
+		"plain":                  "plain-secret-abcdef",
+	} {
+		// Every piece of the secret that would give it away.
+		var pieces []string
+		for _, piece := range strings.FieldsFunc(secret, func(r rune) bool { return r == '\n' || r == '\t' || r == ' ' }) {
+			if len(piece) >= 6 {
+				pieces = append(pieces, piece)
+			}
+		}
+		for _, how := range []string{"in a JSON error", "as a text", "as the JSON it was sent", "on one line", "with the line breaks of a form"} {
+			for _, padding := range []int{0, 150, 165, 180, 192, 199} {
+				t.Run(fmt.Sprintf("%s, said back %s after %d", name, how, padding), func(t *testing.T) {
+					t.Setenv(instance.TokenEnv, "the-bearer")
+					f := instanceOf(t, document(addon("sample", `{"name": "set", "summary": "", "method": "POST", "path": "/api/set",
+					  "params": [{"name": "key", "in": "body", "secret": true, "required": true}], "body": {"key": "{key}"}}`)))
+					f.on("POST /api/portal/apps/sample/api/set", echoes(how, padding))
+					code, out, errs := f.zae(t, "sample", "set", "--key-file", writeFile(t, secret))
+					if code != exitcode.Failed || !strings.Contains(errs, "HTTP 400") {
+						t.Fatalf("the refusal is printed: %d %q", code, errs)
+					}
+					for _, piece := range pieces {
+						for n := len(piece); n >= 6; n-- {
+							if strings.Contains(out+errs, piece[:n]) {
+								t.Fatalf("%q of the secret is on the line: %q", piece[:n], errs)
+							}
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+// R.C23: an answer that is no file is read whole, up to a bound that no list
+// and no report comes near. Past it the command fails and says so: nothing
+// is cut, and nothing of it is printed.
+func TestRC23AnAnswerPastItsBoundIsAnErrorAndNotACut(t *testing.T) {
+	was := maxAnswer
+	maxAnswer = 64 << 10
+	defer func() { maxAnswer = was }()
+	f := instanceOf(t, document(addon("sample", `{"name": "big", "summary": "", "method": "GET", "path": "/api/big"}`)))
+	size := int(maxAnswer)
+	f.on("GET /api/portal/apps/sample/api/big", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"text": "`+strings.Repeat("a", size-len(`{"text": ""}`))+`"}`)
+	})
+	if code, out, errs := f.zae(t, "sample", "big", "--json"); code != exitcode.OK || len(out) < size-8 {
+		t.Fatalf("an answer at the bound is printed whole: %d, %d bytes, %q", code, len(out), errs)
+	}
+	size++
+	code, out, errs := f.zae(t, "sample", "big", "--json")
+	if code != exitcode.Failed || out != "" || !strings.Contains(errs, "the answer is larger than") || !strings.Contains(errs, "none of it was printed") {
+		t.Errorf("an answer past the bound: want exit 1, nothing printed and the line that names the bound, got %d, %d bytes, %q", code, len(out), errs)
 	}
 }
 

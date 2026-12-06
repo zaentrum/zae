@@ -135,7 +135,9 @@ func build(cmd *capability.Command, sp spec, in *inputs, paged map[string]json.R
 			return p.In
 		case inPath[p.Name]:
 			return "path"
-		case bodyNames[p.Name], p.Type == "file":
+		case bodyNames[p.Name], p.Type == "file", p.Secret:
+			// A secret that says nothing goes into the body, and never
+			// into the query: an address is written into every log.
 			return "body"
 		}
 		return "query"
@@ -418,17 +420,24 @@ type errForbidden struct{ status int }
 
 func (e *errForbidden) Error() string { return fmt.Sprintf("the instance answered %d", e.status) }
 
-// errRefused: the service refused, with its sentence.
+// errRefused: the service refused, with its sentence. said is what it said
+// as it said it: whoever prints it takes the secrets out of it first, and
+// only then makes one line of it (run.said).
 type errRefused struct {
 	status int
 	said   string
 }
 
 func (e *errRefused) Error() string {
+	return e.line(func(s string) string { return excerpt([]byte(s)) })
+}
+
+// line is the refusal on one line, its sentence as say gives it.
+func (e *errRefused) line(say func(string) string) string {
 	if e.status == 0 {
-		return e.said
+		return say(e.said)
 	}
-	return fmt.Sprintf("HTTP %d: %s", e.status, e.said)
+	return fmt.Sprintf("HTTP %d: %s", e.status, say(e.said))
 }
 
 // errNoAnswer: no answer at all, or none in time.
@@ -502,6 +511,12 @@ func (c *caller) request(ctx context.Context, cl *call, accept string) (*http.Re
 	return req, nil
 }
 
+// maxAnswer is the most zae reads of an answer that is no file: far more
+// than a list or a report is, and a bound all the same, so that a service
+// cannot fill the machine's memory. An answer past it is not cut: the
+// command fails, and says so. A variable, so that a test is small.
+var maxAnswer int64 = 64 << 20
+
 // send makes a call and reads its answer whole: nothing of it is cut.
 func (c *caller) send(ctx context.Context, cl *call) (*answer, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
@@ -511,9 +526,12 @@ func (c *caller) send(ctx context.Context, cl *call) (*answer, error) {
 		return nil, err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
+	switch {
+	case err != nil:
 		return nil, &errNoAnswer{fmt.Errorf("the answer broke off: %v", plainErr(err))}
+	case int64(len(raw)) > maxAnswer:
+		return nil, &errRefused{said: fmt.Sprintf("the answer is larger than %s, the most zae reads of an answer that is no file; none of it was printed", bytesText(float64(maxAnswer)))}
 	}
 	return readAnswer(resp, raw, cl)
 }
@@ -559,7 +577,7 @@ func readAnswer(resp *http.Response, raw []byte, cl *call) (*answer, error) {
 	v, err := parseJSON(raw)
 	if err != nil {
 		if cl.graphQL {
-			return nil, &errRefused{said: "the answer is no GraphQL answer: " + excerpt(raw)}
+			return nil, &errRefused{said: "the answer is no GraphQL answer: " + string(raw)}
 		}
 		return a, nil
 	}
@@ -571,7 +589,7 @@ func readAnswer(resp *http.Response, raw []byte, cl *call) (*answer, error) {
 	if errs, ok := at(v, "errors").([]any); ok && len(errs) > 0 {
 		said, _ := at(errs[0], "message").(string)
 		if said == "" {
-			said = excerpt(encode(errs[0]))
+			said = string(encode(errs[0]))
 		}
 		return nil, &errRefused{said: said}
 	}
@@ -580,16 +598,17 @@ func readAnswer(resp *http.Response, raw []byte, cl *call) (*answer, error) {
 }
 
 // sentence is a service's refusal in its own words: the error or the message
-// its answer holds, or else what it said.
+// its answer holds, or else what it said — as it said it, neither shortened
+// nor cleaned yet.
 func sentence(raw []byte) string {
 	if v, err := parseJSON(raw); err == nil {
 		for _, name := range []string{"error", "message", "detail"} {
 			if s, ok := at(v, name).(string); ok && strings.TrimSpace(s) != "" {
-				return excerpt([]byte(s))
+				return s
 			}
 		}
 	}
-	return excerpt(raw)
+	return string(raw)
 }
 
 // plainErr is a failed request's cause without its address. Go names the

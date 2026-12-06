@@ -142,14 +142,22 @@ func printAsItCame(w io.Writer, raw []byte) {
 	}
 }
 
-// excerpt is what a service said, for one line of zae's.
-func excerpt(b []byte) string {
-	s := strings.Join(strings.Fields(clean(string(b))), " ")
+// flatten is a text on one line: its control characters spaces, each run of
+// space one.
+func flatten(s string) string { return strings.Join(strings.Fields(clean(s)), " ") }
+
+// cut is a line as long as one of zae's lines may be.
+func cut(s string) string {
 	if r := []rune(s); len(r) > 200 {
-		s = string(r[:200]) + "…"
-	}
-	if s == "" {
-		return "(empty body)"
+		return string(r[:200]) + "…"
 	}
 	return s
+}
+
+// excerpt is what a service said, for one line of zae's.
+func excerpt(b []byte) string {
+	if s := cut(flatten(string(b))); s != "" {
+		return s
+	}
+	return "(empty body)"
 }

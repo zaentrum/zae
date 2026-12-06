@@ -242,6 +242,17 @@ func parseLine(args []string, resolve func(words []string) (*capability.Command,
 				return nil, nil, usagef("--%s is a secret and is never taken from the command line: give --%s alone to be asked for it, --%s-file FILE, or --%s-stdin",
 					flag, flag, flag, flag)
 			}
+			// Nor is the word after it: typed there, a secret would be taken
+			// for an argument, shown in the plan and sent as one. The flag
+			// takes nothing, so nothing that is no flag may follow it — and
+			// the word is not repeated.
+			if i+1 < len(args) && args[i+1] != "--" {
+				if following, _, _ := cutFlag(args[i+1]); following == "" {
+					flag := capability.FlagName(p.Name)
+					return nil, nil, usagef("--%s takes no value, and the word after it is neither taken nor sent: a secret is asked for, or read from --%s-file FILE or --%s-stdin. Put the command's arguments before --%s",
+						flag, flag, flag, flag)
+				}
+			}
 			g.bare = true
 		case flagSecretStdin:
 			if hasValue {

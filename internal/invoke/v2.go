@@ -235,17 +235,27 @@ func (r *run) confirm(asks bool) (code int, goOn bool) {
 	// with typeWhen only while that input is given.
 	want := ""
 	if t := confirm.Type; t != nil && r.typed(confirm.TypeWhen) {
+		missing := "names no value"
 		switch {
 		case t.Input != "":
+			missing = "the input " + t.Input + " was not given"
 			if one := r.in.get(t.Input); one != nil && one.given && !one.p.Secret && one.file == nil {
 				want = clean(one.shown)
+			} else if one != nil && one.p.Secret {
+				missing = "the input " + t.Input + " is a secret, which is never shown"
 			}
 		case t.Plan != "":
+			missing = "the plan's answer holds no " + t.Plan
 			if v := at(r.plan, t.Plan); v != nil {
 				want = clean(word(v))
 			}
 		}
-		want = strings.TrimSpace(want)
+		// What can't be got back is typed, or not done: where there is no
+		// value to type, the question does not become one that y answers.
+		if want = strings.TrimSpace(want); want == "" {
+			errf("%s asks for a value to be typed before it goes on, and %s; nothing was sent", r.name(), missing)
+			return exitcode.Failed, false
+		}
 	}
 	if want != "" {
 		fmt.Fprintf(w, "type %s to go on: ", want)

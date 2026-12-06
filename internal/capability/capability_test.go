@@ -2,6 +2,7 @@ package capability
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -261,11 +262,19 @@ func TestRC23WhatZaeCannotReadCostsOnlyItself(t *testing.T) {
 	}
 }
 
+// lookalikes spells characters that read as a dot or a slash in another form
+// of the text: two one dot leaders, two full-width full stops, a full-width
+// solidus and a full-width reverse solidus.
+func lookalikes(from, to int) string {
+	return string([]rune{0x2024, 0x2024, 0xff0e, 0xff0e, 0xff0f, 0xff3c}[from:to])
+}
+
 // R.C23: the rule of a path, as portal-api holds it too.
 func TestRC23TheRuleOfAPath(t *testing.T) {
 	for _, p := range []string{
 		"/api/things", "/api/things/{id}", "/api/things/{id}/parts/{part}", "/api/things?kind=movie&limit=5",
 		"/query", "/", "/api/a.b/c", "/api/.hidden", "/api/things/{id}.json", "/api/a%20b", "/api/things?next=%2Fhome",
+		"/api/things;v=1/{id}", "/api/a;b/c", "/api/things?q=100%25", "/api/%C3%A9",
 	} {
 		if err := PathRule(p); err != nil {
 			t.Errorf("%q holds to the rule of a path, and is refused: %v", p, err)
@@ -278,6 +287,16 @@ func TestRC23TheRuleOfAPath(t *testing.T) {
 		"/a\\b", "/a%5cb", "/a%5Cb", "/a%2fb", "/a%2Fb", "/a/%2f..%2f",
 		"/a#b", "/a b", "/a\tb", "/a\nb", "/a\x00b", "/a\x1b[2Jb", "/a\x7fb", "/a\u0085b",
 		"/a?x=http://host/", "/a?x=//host", "/a%zz", "/a..b", "/a/x..",
+		// Encoded twice, and a control character encoded: a path holds no %
+		// and no control character once it is decoded.
+		"/%252e%252e/x", "/a/%252e%252e", "/x/%252f..%252fpeople", "/a%25", "/%2525252e", "/x/%25%32%65%25%32%65/y", "/x/%u002e%u002e/y",
+		"/a%00b", "/x/%00", "/a%0ab", "/x/%0d%0aX-H:%20v", "/a%1bb", "/a%7fb", "/a%c2%85b",
+		// A dot segment with a parameter after it.
+		"/a/.;/b", "/x/.;/y", "/a/..;/b", "/x/..;/y", "/a/.;x=1/b", "/a/..;x", "/a/%2e;/b", "/a/%2e%2e;x/b", "/..;/people",
+		// A dot in more bytes than it takes, and the characters that read
+		// as a dot or a slash in another form of the text.
+		"/x/%c0%ae%c0%ae/y", "/x/%c0%af/y", "/a%ff", "/" + lookalikes(0, 2) + "/x", "/" + lookalikes(2, 4) + "/x", "/a" + lookalikes(4, 5) + "b",
+		"/a" + lookalikes(5, 6) + "b", "/%E2%80%A4%E2%80%A4/x", "/%EF%BC%8E%EF%BC%8E/x", "/a%EF%BC%8Fb",
 	} {
 		if err := PathRule(p); err == nil {
 			t.Errorf("%q breaks the rule of a path, and is taken", p)
@@ -325,6 +344,18 @@ func TestRC23TheRulesOfAService(t *testing.T) {
 		Descriptor{Service: "nowhere", Kind: "platform"},
 		Descriptor{Service: "elsewhere", Kind: "platform", Base: "//example.org/api"},
 	)
+	// A word zae keeps for a command of its own names no service it runs,
+	// in a document of either version, whatever the document marks it.
+	for _, word := range []string{"login", "logout", "whoami", "doctor", "discover", "require", "addon", "platform", "setup", "debug", "version", "help", "backup", "machine"} {
+		for _, version := range []int{1, 2} {
+			for _, kind := range []string{"addon", "platform"} {
+				kept := doc(version, Descriptor{Service: word, Kind: kind, Base: "/api/" + word})
+				if got := rule(kept, word); got != KeptName {
+					t.Errorf("a service called %s (%s, document %d): rule %d, want %d", word, kind, version, got, KeptName)
+				}
+			}
+		}
+	}
 	for name, want := range map[string]Broken{
 		"portal": 0, "fine": 0, "catalog": KeptName, "liar": AddonBase, "unmarked": AddonBase, "twice": NameTwice,
 		"one": SharedProxyKey, "other": SharedProxyKey, "climbs": LeavesService, "backup": KeptName, "machine": KeptName,
@@ -339,6 +370,153 @@ func TestRC23TheRulesOfAService(t *testing.T) {
 	for name, want := range map[string]Broken{"portal": KeptName, "sample": AddonBase, "plain": 0} {
 		if got := rule(d, name); got != want {
 			t.Errorf("version 1, %s: rule %d, want %d", name, got, want)
+		}
+	}
+}
+
+// R.C23: discovery is the instance's own answer, or none. A redirect is not
+// followed — to another host, or to the same one without TLS — as the
+// document says where zae sends the admin's bearer; and a document past its
+// bound is not read.
+func TestRC23DiscoveryFollowsNoRedirectAndIsBounded(t *testing.T) {
+	var elsewhere int
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		elsewhere++
+		fmt.Fprint(w, `{"capabilityVersion": 2, "services": [{"capabilityVersion": 2, "service": "portal", "kind": "platform", "base": "/api/portal",
+		  "commands": [{"name": "x", "summary": "", "method": "DELETE", "path": "/people/{id}"}]}]}`)
+	}))
+	defer other.Close()
+	for _, status := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+		for _, to := range []string{other.URL + Path, Path + "?capabilityVersion=1", "/elsewhere"} {
+			inst := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == Path && r.URL.Query().Get("capabilityVersion") == "2" {
+					w.Header().Set("Location", to)
+					w.WriteHeader(status)
+					return
+				}
+				fmt.Fprint(w, `{"capabilityVersion": 1, "services": [{"service": "sample"}]}`)
+			}))
+			doc, err := Fetch(context.Background(), inst.URL)
+			inst.Close()
+			if doc != nil || !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "redirect") {
+				t.Errorf("discovery answered %d to %s: want no document and \"could not find out\", got %+v, %v", status, to, doc, err)
+			}
+		}
+	}
+	if elsewhere != 0 {
+		t.Errorf("another host was asked for the document %d times", elsewhere)
+	}
+
+	// A document at its bound is read; one byte more, and it is none.
+	sized := func(size int) string {
+		head := `{"capabilityVersion": 2, "services": [{"capabilityVersion": 2, "service": "sample", "kind": "addon", "version": "`
+		return head + strings.Repeat("1", size-len(head)-len(`"}]}`)) + `"}]}`
+	}
+	for size, want := range map[int]bool{maxDocument: true, maxDocument + 1: false} {
+		body := sized(size)
+		inst := serve(200, body)
+		doc, err := Fetch(context.Background(), inst.URL)
+		inst.Close()
+		if got := err == nil && doc != nil && doc.Service("sample") != nil; got != want {
+			t.Errorf("a document of %d bytes: read %v, want %v (%v)", size, got, want, err)
+		}
+		if !want && (!errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "larger than")) {
+			t.Errorf("a document past its bound is \"could not find out\", and says why: %v", err)
+		}
+	}
+}
+
+// R.C23: a GraphQL document is one query where it holds exactly one
+// operation, and that one is a query. It is read token by token: a comment,
+// a string and a name inside a selection are not the start of an operation,
+// and a query followed by a mutation is not a query.
+func TestRC23AGraphQLDocumentIsReadTokenByToken(t *testing.T) {
+	for _, doc := range []string{
+		`{ a }`, `{a}`, `query { a }`, `query Q { a }`, "query Q($n: Int = 5, $f: Filter = {kind: \"x\", in: [1, 2]}) @live(if: true) {\n  steps(first: $n, filter: $f) { id state }\n}",
+		`{ mutation subscription query fragment }`, `query Q { mutation { a } }`, "# mutation { a }\n{ a }", `{ a(text: "mutation { x }") }`,
+		`{ a(text: "a \" mutation { ") }`, `{ a(text: """ a block " with a } and mutation { """) }`, `fragment F on T { a } query { ...F }`,
+		`query { ...F } fragment F on T { a }`, `{ a ... on T { b } }`, "\xef\xbb\xbf{ a }", `{ a(n: -1.5e3, ok: true) }`,
+	} {
+		if !GraphQLQuery(doc) {
+			t.Errorf("%q is one query", doc)
+		}
+	}
+	for _, doc := range []string{
+		`{a} mutation{b}`, `{ a } mutation { b }`, `mutation { a }`, `mutation{b}`, `mutation M($x: Int) { a(x: $x) }`, `subscription { a }`,
+		`query A { a } query B { b }`, `{ a } { b }`, `query A { a } mutation B { b }`, `mutation B { b } query A { a }`,
+		"{ a }\n# and then\nmutation { b }", `fragment F on T { a }`, ``, ` `, `query`, `query Q`, `{ a`, `{ a }}`, `{ a ) }`, `( { a } )`,
+		`{ a(text: "unterminated) }`, `{ a(text: """unterminated) }`, `type T { a: Int }`, `schema { query: Q }`, `extend type T { a: Int }`,
+		`{ a } garbage`, "{ a }\x00", `{ a } ; drop`, `Query { a }`, `MUTATION { a }`,
+	} {
+		if GraphQLQuery(doc) {
+			t.Errorf("%q is not one query", doc)
+		}
+	}
+	// A command's own call is a read where it is a GET or a GraphQL query,
+	// and asks nothing.
+	for name, c := range map[string]struct {
+		cmd  Command
+		want bool
+	}{
+		"a GET":                       {Command{Method: "GET"}, true},
+		"a get, in small letters":     {Command{Method: "get"}, true},
+		"a GET that asks":             {Command{Method: "GET", Confirm: &Confirm{}}, false},
+		"a POST":                      {Command{Method: "POST"}, false},
+		"a DELETE":                    {Command{Method: "DELETE"}, false},
+		"no method":                   {Command{}, false},
+		"a GraphQL query":             {Command{Method: "POST", Body: json.RawMessage(`{"query": "{ a }", "result": "a"}`)}, true},
+		"a GraphQL query that asks":   {Command{Method: "POST", Body: json.RawMessage(`{"query": "{ a }"}`), Confirm: &Confirm{}}, false},
+		"a GraphQL mutation":          {Command{Method: "POST", Body: json.RawMessage(`{"query": "mutation { a }"}`)}, false},
+		"a query and a mutation":      {Command{Method: "POST", Body: json.RawMessage(`{"query": "{a} mutation{b}"}`)}, false},
+		"a body that is no GraphQL":   {Command{Method: "POST", Body: json.RawMessage(`{"query": "{q}"}`)}, false},
+		"a body with more than three": {Command{Method: "POST", Body: json.RawMessage(`{"query": "{ a }", "extra": 1}`)}, false},
+	} {
+		if got := c.cmd.Reads(); got != c.want {
+			t.Errorf("%s: a read %v, want %v", name, got, c.want)
+		}
+	}
+}
+
+// R.C23: the rules that are a command's, beyond its paths: a secret input
+// goes into a body and never into an address, and a read is a GET or a
+// GraphQL query.
+func TestRC23TheRulesOfASecretAndOfARead(t *testing.T) {
+	svc := &Descriptor{CapabilityVersion: 2, Service: "sample"}
+	rule := func(c Command) Broken {
+		if r := svc.CommandRules(&c); r != nil {
+			return r.Rule
+		}
+		return 0
+	}
+	secret := func(in string) []Param { return []Param{{Name: "key", In: in, Secret: true}} }
+	query := json.RawMessage(`{"query": "{ plan { title } }", "result": "plan"}`)
+	mutation := json.RawMessage(`{"query": "mutation { remove }", "result": "remove"}`)
+	for name, c := range map[string]struct {
+		cmd  Command
+		want Broken
+	}{
+		"a secret in the body":              {Command{Method: "POST", Path: "/x", Params: secret("body")}, 0},
+		"a secret that says nothing":        {Command{Method: "POST", Path: "/x", Params: secret("")}, 0},
+		"a secret in a GraphQL body":        {Command{Method: "POST", Path: "/query", Params: secret(""), Body: json.RawMessage(`{"query": "mutation($k: String) { set(k: $k) }", "variables": {"k": "{key}"}}`)}, 0},
+		"a secret in the query":             {Command{Method: "POST", Path: "/x", Params: secret("query")}, SecretInAddress},
+		"a secret in the path":              {Command{Method: "POST", Path: "/x/{key}", Params: secret("path")}, SecretInAddress},
+		"a secret in no path that names it": {Command{Method: "POST", Path: "/x", Params: secret("path")}, SecretInAddress},
+		"a secret its path names":           {Command{Method: "POST", Path: "/x/{key}", Params: secret("")}, SecretInAddress},
+		"a secret its path's query names":   {Command{Method: "POST", Path: "/x?k={key}", Params: secret("body")}, SecretInAddress},
+		"a secret its plan names":           {Command{Method: "POST", Path: "/x", Params: secret(""), Confirm: &Confirm{Plan: &Read{Path: "/plan/{key}"}}}, SecretInAddress},
+		"a secret its wait names":           {Command{Method: "POST", Path: "/x", Params: secret(""), Wait: &Wait{Read: &Read{Path: "/state?k={key}"}}}, SecretInAddress},
+		"a secret its stream names":         {Command{Method: "POST", Path: "/x", Params: secret(""), Output: &Output{Follow: &Follow{Stream: "/events/{key}"}}}, SecretInAddress},
+		"a secret of a GET":                 {Command{Method: "GET", Path: "/x", Params: secret("")}, SecretInAddress},
+		"a secret of no method":             {Command{Path: "/x", Params: secret("body")}, SecretInAddress},
+		"a plan by a path":                  {Command{Method: "DELETE", Path: "/x", Confirm: &Confirm{Plan: &Read{Path: "/plan"}}}, 0},
+		"a plan by a query":                 {Command{Method: "POST", Path: "/query", Confirm: &Confirm{Plan: &Read{Body: query}}}, 0},
+		"a wait by a query":                 {Command{Method: "POST", Path: "/query", Wait: &Wait{Read: &Read{Body: query}}}, 0},
+		"a plan by a mutation":              {Command{Method: "POST", Path: "/query", Confirm: &Confirm{Plan: &Read{Body: mutation}}}, ReadChanges},
+		"a wait by a mutation":              {Command{Method: "POST", Path: "/query", Wait: &Wait{Read: &Read{Body: mutation}}}, ReadChanges},
+		"a plan by a body that is none":     {Command{Method: "POST", Path: "/x", Confirm: &Confirm{Plan: &Read{Path: "/plan", Body: json.RawMessage(`{"id": 7}`)}}}, ReadChanges},
+	} {
+		if got := rule(c.cmd); got != c.want {
+			t.Errorf("%s: rule %d, want %d", name, got, c.want)
 		}
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"sort"
 	"strings"
@@ -447,11 +448,22 @@ var ErrUnreachable = errors.New("capability discovery unreachable")
 // ErrSchema: the instance speaks a newer schema major than this binary.
 var ErrSchema = errors.New("capability schema newer than this zae")
 
+// maxDocument bounds the discovery document. portal-api bounds each
+// descriptor it puts into it — 256 KiB an addon's, 1 MiB a platform
+// service's — so a document of a few of each stays far below this, and one
+// that goes past it is no document zae reads.
+const maxDocument = 8 << 20
+
 // Fetch retrieves the discovery document from a public instance URL. It asks
 // for the newest version zae knows; a portal-api that knows version 1 alone
 // doesn't read the question and answers version 1, which is read as such.
+//
+// No redirect is followed: the document says where zae sends the admin's
+// bearer, so it is the instance's own answer or none — not what another
+// host, or the same one without TLS, serves in its name.
 func Fetch(ctx context.Context, base string) (*Document, error) {
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 10 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	target := fmt.Sprintf("%s%s?capabilityVersion=%d", strings.TrimRight(base, "/"), Path, SchemaVersion)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
@@ -466,11 +478,21 @@ func Fetch(ctx context.Context, base string) (*Document, error) {
 	case resp.StatusCode == 200:
 	case resp.StatusCode == 404 || resp.StatusCode == 401:
 		return nil, ErrUnsupported
+	case resp.StatusCode >= 300 && resp.StatusCode < 400:
+		return nil, fmt.Errorf("%w: discovery answered with a redirect (%d) to %q, which zae doesn't follow — is that the instance's address?",
+			ErrUnreachable, resp.StatusCode, resp.Header.Get("Location"))
 	default:
 		return nil, fmt.Errorf("%w: discovery answered %d", ErrUnreachable, resp.StatusCode)
 	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxDocument+1))
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("%w: the discovery document broke off: %v", ErrUnreachable, err)
+	case len(raw) > maxDocument:
+		return nil, fmt.Errorf("%w: the discovery document is larger than %d MiB", ErrUnreachable, maxDocument>>20)
+	}
 	var d Document
-	if err := json.NewDecoder(resp.Body).Decode(&d); err != nil {
+	if err := json.Unmarshal(raw, &d); err != nil {
 		return nil, fmt.Errorf("%w: invalid discovery document: %v", ErrUnreachable, err)
 	}
 	if d.CapabilityVersion > SchemaVersion {

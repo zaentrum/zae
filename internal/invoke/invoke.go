@@ -22,10 +22,13 @@
 package invoke
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 
 	"github.com/zaentrum/zae/internal/capability"
@@ -269,28 +272,68 @@ func (r *run) failed(err error, cl *call) int {
 		errf("failed: %s is declared but %s answered 404%s", r.name(), r.base, at)
 		return exitcode.Failed
 	case errors.As(err, &refused):
-		errf("failed: %s: %s", r.name(), r.redact(refused.Error()))
+		errf("failed: %s: %s", r.name(), refused.line(r.said))
 		return exitcode.Failed
 	case errors.As(err, &noAnswer):
-		errf("undetermined: %s could not be executed against %s: %s — not concluding anything about the command", r.name(), r.base, r.redact(noAnswer.Error()))
+		errf("undetermined: %s could not be executed against %s: %s — not concluding anything about the command", r.name(), r.base, r.said(noAnswer.Error()))
 		return exitcode.Undetermined
 	}
-	errf("failed: %s: %s", r.name(), r.redact(err.Error()))
+	errf("failed: %s: %s", r.name(), r.said(err.Error()))
 	return exitcode.Failed
 }
 
+// said is what a service said, for one line of zae's — in this order: the
+// secrets are taken out of it as it came; then it is made one line; then
+// they are taken out of that, for a service that says a secret back with its
+// line breaks as spaces; and only then is it cut to a line's length. Cut
+// first, a line could end in half a secret, and no longer be told from it.
+func (r *run) said(text string) string {
+	if s := cut(r.redact(flatten(r.redact(text)))); s != "" {
+		return s
+	}
+	return "(empty body)"
+}
+
 // redact takes every secret input's value out of a text zae is about to
-// write.
+// write, in each form a service may say it back in.
 func (r *run) redact(text string) string {
 	if r.in == nil {
 		return text
 	}
 	for _, secret := range r.in.secrets() {
-		text = strings.ReplaceAll(text, secret, "set")
-		text = strings.ReplaceAll(text, url.PathEscape(secret), "set")
-		text = strings.ReplaceAll(text, url.QueryEscape(secret), "set")
+		for _, form := range secretForms(secret) {
+			text = strings.ReplaceAll(text, form, "set")
+		}
 	}
 	return text
+}
+
+// secretForms are the forms a secret may come back in: as it is; on one
+// line, its line breaks and tabs as spaces; as a JSON string holds it; and
+// as an address holds it. The longest first, so that no form is left in
+// halves by a shorter one.
+func secretForms(secret string) []string {
+	quoted := func(escapeHTML bool) string {
+		var b bytes.Buffer
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(escapeHTML)
+		_ = enc.Encode(secret)
+		return strings.Trim(strings.TrimSpace(b.String()), `"`)
+	}
+	forms := []string{
+		secret, clean(secret), flatten(secret), strings.Join(strings.Fields(secret), " "),
+		quoted(false), quoted(true), url.PathEscape(secret), url.QueryEscape(secret),
+	}
+	seen := map[string]bool{"": true}
+	var out []string
+	for _, f := range forms {
+		if !seen[f] {
+			seen[f] = true
+			out = append(out, f)
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return len(out[i]) > len(out[j]) })
+	return out
 }
 
 // Require answers `zae require <service>[.<command>] --url U` with an exit

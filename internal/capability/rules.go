@@ -1,11 +1,13 @@
 package capability
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // The rules of whose descriptor it is, as zae holds them.
@@ -38,6 +40,12 @@ const (
 	DefaultFilled
 	// NewerSchema: the command is declared in a way this zae cannot read.
 	NewerSchema
+	// SecretInAddress: a secret input would go into a path or a query — or
+	// has no body to go into.
+	SecretInAddress
+	// ReadChanges: a read — of a plan, of a wait — declares a body that is
+	// no GraphQL query. A read changes nothing.
+	ReadChanges
 )
 
 // RuleError is a rule broken, with what the line that says so names.
@@ -47,8 +55,9 @@ type RuleError struct {
 	Other   string // SharedProxyKey: the other service
 	Key     string // SharedProxyKey: the key both are reached under
 	Command string
-	Input   string // DefaultFilled: the input
+	Input   string // DefaultFilled, SecretInAddress: the input
 	Path    string // LeavesService: the path
+	Read    string // ReadChanges: whose read it is, plan or wait
 }
 
 // Error is the line of the specification's words for the rule, without the
@@ -73,6 +82,10 @@ func (e *RuleError) Error() string {
 		return fmt.Sprintf("%s declares a default for %s, which zae fills only from this command line; nothing was sent", e.subject(), e.Input)
 	case NewerSchema:
 		return fmt.Sprintf("this instance declares %s in a newer capability schema; update zae", e.subject())
+	case SecretInAddress:
+		return fmt.Sprintf("%s declares the secret %s where an address would carry it, and zae sends a secret in a body alone; nothing was sent", e.subject(), e.Input)
+	case ReadChanges:
+		return fmt.Sprintf("%s declares a read for its %s that is neither a GET nor a GraphQL query, and a read changes nothing; nothing was sent", e.subject(), e.Read)
 	}
 	return "the descriptor breaks a rule"
 }
@@ -88,9 +101,15 @@ func (e *RuleError) subject() string {
 // called is run only where the document marks it platform.
 var platformNames = map[string]bool{"portal": true, "catalog": true}
 
-// keptWords are words a zae newer than version 1 keeps for commands of its
-// own. No declared service is run under one.
-var keptWords = map[string]bool{"backup": true, "machine": true}
+// keptWords are the words zae keeps for commands of its own: those a zae of
+// version 1 keeps, and those only a newer one does. No declared service is
+// run under one, whichever document names it — a portal-api older than the
+// rules leaves none of them out.
+var keptWords = map[string]bool{
+	"login": true, "logout": true, "whoami": true, "doctor": true, "discover": true, "require": true,
+	"addon": true, "platform": true, "setup": true, "debug": true, "version": true, "help": true,
+	"backup": true, "machine": true,
+}
 
 // OwnFlags are zae's own flags for a declared command. No input that takes a
 // flag has one of their names, nor one that ends in -file or -stdin.
@@ -123,7 +142,14 @@ func FlagName(input string) string {
 // fragment, no space and no control character. A query is allowed.
 //
 // It holds a path to the service it is declared for, whatever a proxy in
-// front of the platform does with dot segments.
+// front of the platform does with dot segments. So what a proxy may read as
+// a dot segment is refused in every spelling of it: spelled out,
+// percent-encoded, encoded twice — a path holds no % once it is decoded —
+// and with a parameter after it, /a/.;x/b, which some servers take off
+// before they resolve the segment. A control character is refused encoded as
+// it is spelled out, and so are bytes that are no UTF-8 — a dot in more
+// bytes than it takes — and the characters another form of text reads as a
+// dot or a slash. portal-api holds every descriptor to the same rule.
 func PathRule(p string) error {
 	switch {
 	case !strings.HasPrefix(p, "/"):
@@ -144,19 +170,33 @@ func PathRule(p string) error {
 		return errors.New("must not contain an encoded '/' or '\\'")
 	}
 	decoded, err := url.PathUnescape(path)
-	if err != nil {
+	switch {
+	case err != nil:
 		return errors.New("contains an invalid percent-escape")
+	case strings.Contains(decoded, "%"):
+		return errors.New("must not contain an encoded '%'")
+	case !utf8.ValidString(decoded):
+		return errors.New("must not contain bytes that are no UTF-8")
+	case hasControl(decoded):
+		return errors.New("must not contain an encoded control character")
+	case strings.ContainsAny(decoded, readsAsDotOrSlash):
+		return errors.New("must not contain a character that reads as '.', '/' or '\\' in another form")
+	case strings.Contains(decoded, ".."):
+		return errors.New("must not contain '..'")
 	}
 	for _, seg := range strings.Split(decoded, "/") {
-		if seg == "." || seg == ".." {
+		if name, _, _ := strings.Cut(seg, ";"); name == "." || name == ".." {
 			return errors.New("must not contain a '.' or '..' segment")
 		}
 	}
-	if strings.Contains(decoded, "..") {
-		return errors.New("must not contain '..'")
-	}
 	return nil
 }
+
+// readsAsDotOrSlash are the characters that a proxy which brings text into
+// one form reads as a dot, a slash or a backslash: the one dot leader, the
+// small and the full-width full stop, the full-width solidus and reverse
+// solidus. No path of a service holds one.
+var readsAsDotOrSlash = string([]rune{0x2024, 0xfe52, 0xff0e, 0xff0f, 0xff3c})
 
 // hasControl reports a control character: C0, DEL or C1.
 func hasControl(s string) bool {
@@ -239,19 +279,44 @@ func (s *Descriptor) CommandRules(c *Command) *RuleError {
 	if err := leaves(c.Path); err != nil {
 		return err
 	}
+	// Every path the command declares.
+	paths := []string{c.Path}
+	if c.Confirm != nil && c.Confirm.Plan != nil {
+		paths = append(paths, c.Confirm.Plan.Path)
+	}
+	if c.Wait != nil && c.Wait.Read != nil {
+		paths = append(paths, c.Wait.Read.Path)
+	}
+	if c.Output != nil && c.Output.Follow != nil {
+		paths = append(paths, c.Output.Follow.Stream)
+	}
 	for _, p := range c.Params {
 		if (p.Type == "file" || p.Secret) && len(p.Default) > 0 && string(p.Default) != "null" {
 			return &RuleError{Rule: DefaultFilled, Service: s.Service, Command: c.Name, Input: p.Name}
 		}
-	}
-	if c.Confirm != nil && c.Confirm.Plan != nil && c.Confirm.Plan.Path != "" {
-		if err := leaves(c.Confirm.Plan.Path); err != nil {
-			return err
+		if p.Secret && c.secretInAddress(&p, paths) {
+			return &RuleError{Rule: SecretInAddress, Service: s.Service, Command: c.Name, Input: p.Name}
 		}
 	}
-	if c.Wait != nil && c.Wait.Read != nil && c.Wait.Read.Path != "" {
-		if err := leaves(c.Wait.Read.Path); err != nil {
-			return err
+	for _, read := range []struct {
+		what string
+		r    *Read
+	}{{"plan", c.plan()}, {"wait", c.waitRead()}} {
+		if read.r == nil {
+			continue
+		}
+		if read.r.Path != "" {
+			if err := leaves(read.r.Path); err != nil {
+				return err
+			}
+		}
+		// A read is a GET at its path, or a body that holds a GraphQL
+		// query: it is made before the question, and again and again while
+		// zae waits.
+		if body := read.r.Body; len(body) > 0 && string(body) != "null" {
+			if _, query := GraphQLBody(body); !query {
+				return &RuleError{Rule: ReadChanges, Service: s.Service, Command: c.Name, Read: read.what}
+			}
 		}
 	}
 	if c.Output != nil && c.Output.Follow != nil {
@@ -260,6 +325,194 @@ func (s *Descriptor) CommandRules(c *Command) *RuleError {
 		}
 	}
 	return nil
+}
+
+func (c *Command) plan() *Read {
+	if c.Confirm == nil {
+		return nil
+	}
+	return c.Confirm.Plan
+}
+
+func (c *Command) waitRead() *Read {
+	if c.Wait == nil {
+		return nil
+	}
+	return c.Wait.Read
+}
+
+// secretInAddress reports whether a secret input would leave a body: it is
+// declared in the path or in the query, a declared path names it, or the
+// command's call carries no body at all — a GET without a declared body —
+// so that the only place left for it would be the address. A path and a
+// query are written into every log on their way; a secret goes into a body.
+func (c *Command) secretInAddress(p *Param, paths []string) bool {
+	if p.In == "path" || p.In == "query" {
+		return true
+	}
+	for _, path := range paths {
+		if strings.Contains(path, "{"+p.Name+"}") {
+			return true
+		}
+	}
+	method := strings.ToUpper(c.Method)
+	return len(c.Body) == 0 && (method == "" || method == "GET" || method == "HEAD")
+}
+
+// GraphQLBody reports whether a declared body is a GraphQL operation — its
+// query fixed in the descriptor, and beside it nothing but its variables and
+// the path to its result — and whether that operation is a query, which
+// changes nothing.
+func GraphQLBody(raw json.RawMessage) (operation, query bool) {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil {
+		return false, false
+	}
+	var text string
+	if json.Unmarshal(obj["query"], &text) != nil || text == "" || wholePlaceholder(text) {
+		return false, false
+	}
+	for k := range obj {
+		if k != "query" && k != "variables" && k != "result" {
+			return false, false
+		}
+	}
+	return true, GraphQLQuery(text)
+}
+
+// wholePlaceholder reports a string that stands for a value, "{name}".
+func wholePlaceholder(s string) bool {
+	if len(s) < 3 || s[0] != '{' || s[len(s)-1] != '}' {
+		return false
+	}
+	for _, r := range s[1 : len(s)-1] {
+		if !(r == '_' || r == '.' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')) {
+			return false
+		}
+	}
+	return true
+}
+
+// Reads reports whether the command's own call is a read: a GET, or a
+// GraphQL query, and no question before it. Only such a call is made again —
+// at each event of a stream that is followed, for each page of a list.
+func (c *Command) Reads() bool {
+	if c.Confirm != nil {
+		return false
+	}
+	if _, query := GraphQLBody(c.Body); query {
+		return true
+	}
+	return strings.EqualFold(c.Method, "GET")
+}
+
+// GraphQLQuery reports whether a GraphQL document is one query and nothing
+// that changes anything: it holds exactly one operation, and that one is a
+// query — the keyword `query`, or the shorthand `{ … }`. Fragments beside it
+// are fine. A document with a mutation or a subscription, with two
+// operations — which of them runs is the request's to say, not the
+// document's — or one that cannot be read to its end, is none.
+//
+// The document is read token by token, as a GraphQL server reads it: a
+// comment, a string and a name inside a selection are not mistaken for the
+// start of an operation, and `{a} mutation{b}` is not one query. portal-api
+// reads a document the same way.
+func GraphQLQuery(doc string) bool {
+	queries, others, ok := graphQLOperations(doc)
+	return ok && queries == 1 && others == 0
+}
+
+// byteOrderMark is U+FEFF as UTF-8, which GraphQL ignores between tokens.
+const byteOrderMark = "\xef\xbb\xbf"
+
+// graphQLOperations counts a document's operations: its queries, and its
+// mutations and subscriptions. ok is false for a document that is no
+// executable GraphQL.
+func graphQLOperations(doc string) (queries, others int, ok bool) {
+	var open []byte // the brackets that are open, innermost last
+	header := false // inside an operation's or a fragment's head, before its selection
+	for i := 0; i < len(doc); {
+		c := doc[i]
+		switch {
+		case c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == ',':
+			i++
+		case strings.HasPrefix(doc[i:], byteOrderMark):
+			i += len(byteOrderMark)
+		case c == '#':
+			for i < len(doc) && doc[i] != '\n' && doc[i] != '\r' {
+				i++
+			}
+		case strings.HasPrefix(doc[i:], `"""`):
+			end := i + 3
+			for {
+				j := strings.Index(doc[end:], `"""`)
+				if j < 0 {
+					return 0, 0, false
+				}
+				end += j + 3
+				if doc[end-4] != '\\' {
+					break
+				}
+			}
+			i = end
+		case c == '"':
+			i++
+			for ; ; i++ {
+				if i >= len(doc) || doc[i] == '\n' || doc[i] == '\r' {
+					return 0, 0, false
+				}
+				if doc[i] == '\\' {
+					i++
+					continue
+				}
+				if doc[i] == '"' {
+					i++
+					break
+				}
+			}
+		case c == '{' || c == '(' || c == '[':
+			if c == '{' && len(open) == 0 {
+				// A selection set at the top: of the definition whose head
+				// this ends, or of a query in the shorthand.
+				if !header {
+					queries++
+				}
+				header = false
+			}
+			open = append(open, c)
+			i++
+		case c == '}' || c == ')' || c == ']':
+			want := map[byte]byte{'}': '{', ')': '(', ']': '['}[c]
+			if len(open) == 0 || open[len(open)-1] != want {
+				return 0, 0, false
+			}
+			open = open[:len(open)-1]
+			i++
+		case c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'):
+			j := i
+			for j < len(doc) && (doc[j] == '_' || (doc[j] >= 'a' && doc[j] <= 'z') || (doc[j] >= 'A' && doc[j] <= 'Z') || (doc[j] >= '0' && doc[j] <= '9')) {
+				j++
+			}
+			if len(open) == 0 && !header {
+				switch doc[i:j] {
+				case "query":
+					queries++
+				case "mutation", "subscription":
+					others++
+				case "fragment":
+				default:
+					return 0, 0, false // a type system definition, or no GraphQL
+				}
+				header = true
+			}
+			i = j
+		case strings.ContainsRune("!$&:=@|.-+", rune(c)) || (c >= '0' && c <= '9'):
+			i++
+		default:
+			return 0, 0, false
+		}
+	}
+	return queries, others, len(open) == 0 && !header
 }
 
 // CheckRules holds a declared check to the rule of a path.
