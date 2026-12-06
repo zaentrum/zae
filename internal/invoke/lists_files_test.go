@@ -223,6 +223,13 @@ func TestRC23APagedListAmongSections(t *testing.T) {
 	}
 }
 
+// parts are the files beside path that zae writes an answer to before the
+// file has its name: path, a name of their own, .part.
+func parts(path string) []string {
+	found, _ := filepath.Glob(path + ".*.part")
+	return found
+}
+
 // R.C23: an answer that is a file goes to --output FILE, written to a name
 // ending .part and renamed once the answer ended whole. Nothing of it is
 // cut: the silent cut at 4 MiB is gone. A file that is there already is
@@ -241,11 +248,10 @@ func TestRC23AnAnswerThatIsAFileIsWrittenWhole(t *testing.T) {
 		w.Header().Set("Content-Type", "application/zip")
 		_, _ = w.Write(big[:1<<20])
 		w.(http.Flusher).Flush()
-		// While it is written, the file has the name ending .part.
+		// While it is written, the file has a name ending .part, beside the
+		// name it gets.
 		for i := 0; watching && i < 200 && !partSeen; i++ {
-			if _, err := os.Stat(path + ".part"); err == nil {
-				partSeen = true
-			}
+			partSeen = len(parts(path)) == 1
 			time.Sleep(5 * time.Millisecond)
 		}
 		if _, err := os.Stat(path); watching && err == nil {
@@ -261,8 +267,8 @@ func TestRC23AnAnswerThatIsAFileIsWrittenWhole(t *testing.T) {
 	if got, err := os.ReadFile(path); err != nil || !bytes.Equal(got, big) {
 		t.Errorf("the file is the answer, whole: %v, %d bytes of %d", err, len(got), len(big))
 	}
-	if _, err := os.Stat(path + ".part"); err == nil || !partSeen {
-		t.Errorf("the file is written to a name ending .part, and renamed: part seen %v, part left %v", partSeen, err == nil)
+	if left := parts(path); len(left) != 0 || !partSeen {
+		t.Errorf("the file is written to a name ending .part, and renamed: part seen %v, parts left %v", partSeen, left)
 	}
 	watching = false
 
@@ -363,6 +369,143 @@ func TestRC23AFileThatBreaksOffLeavesNothing(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(path); len(got) != 80 {
 		t.Errorf("the slow file holds %d bytes of 80", len(got))
+	}
+}
+
+// R.C23: the name ending .part is zae's own, one no file has. A file that is
+// there under the file's name and .part — a person's own — is not opened,
+// not cut and not deleted, whether the answer ends whole, breaks off, or is
+// written over with --force; and of zae's own nothing is left.
+func TestRC23AFileNamedPartThatIsThereIsLeftAsItIs(t *testing.T) {
+	f := instanceOf(t, document(addon("sample",
+		`{"name": "export", "summary": "", "method": "GET", "path": "/api/export", "output": {"file": true}}`,
+		`{"name": "breaks", "summary": "", "method": "GET", "path": "/api/breaks", "output": {"file": true}}`)))
+	f.on("GET /api/portal/apps/sample/api/export", func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "the new bytes") })
+	f.on("GET /api/portal/apps/sample/api/breaks", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "5000")
+		_, _ = w.Write([]byte("a start"))
+		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
+			conn.Close()
+		}
+	})
+	dir := t.TempDir()
+	path := filepath.Join(dir, "report.pdf")
+	const theirs = "a person's own file"
+	if err := os.WriteFile(path+".part", []byte(theirs), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	untouched := func(after string) {
+		t.Helper()
+		if got, err := os.ReadFile(path + ".part"); err != nil || string(got) != theirs {
+			t.Errorf("%s, the file that was there under .part is as it was: %v %q", after, err, got)
+		}
+		if left := parts(path); len(left) != 0 {
+			t.Errorf("%s, nothing of zae's own is left: %v", after, left)
+		}
+	}
+
+	if code, _, errs := f.zae(t, "sample", "breaks", "--output", path); code != exitcode.Failed || !strings.Contains(errs, "broke off") {
+		t.Fatalf("an answer that breaks off: %d %q", code, errs)
+	}
+	untouched("after an answer that broke off")
+	if _, err := os.Stat(path); err == nil {
+		t.Errorf("an answer that broke off leaves no file")
+	}
+
+	if code, _, errs := f.zae(t, "sample", "export", "--output", path); code != exitcode.OK {
+		t.Fatalf("an answer that ends whole: %d %q", code, errs)
+	}
+	untouched("after an answer that ended whole")
+	if got, _ := os.ReadFile(path); string(got) != "the new bytes" {
+		t.Errorf("the file is the answer: %q", got)
+	}
+
+	if code, _, errs := f.zae(t, "sample", "export", "--output", path, "--force"); code != exitcode.OK {
+		t.Fatalf("--force: %d %q", code, errs)
+	}
+	untouched("after --force")
+
+	// Two runs at once write to two names, and neither deletes the other's.
+	first, err := partFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := partFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer first.Close()
+	defer second.Close()
+	if first.Name() == second.Name() || !strings.HasSuffix(first.Name(), ".part") || filepath.Dir(first.Name()) != dir ||
+		!strings.HasPrefix(filepath.Base(first.Name()), "report.pdf.") {
+		t.Errorf("each run writes to a name of its own beside the file, ending .part: %q and %q", first.Name(), second.Name())
+	}
+}
+
+// R.C23: --all follows every page of a list, up to a bound no list of the
+// platform comes near. A list that goes on past it — one whose service
+// always names one page more — is not cut: the command fails, says so, and
+// prints no table that would look whole.
+func TestRC23AllReadsAListToABoundAndNoFurther(t *testing.T) {
+	wasPages, wasRows := allPages, allRows
+	t.Cleanup(func() { allPages, allRows = wasPages, wasRows })
+	const endless = `
+	  {"name": "list", "summary": "", "method": "GET", "path": "/api/list", "params": [{"name": "c", "in": "query"}],
+	   "page": {"cursor": "c", "next": "next"}, "output": {"items": "rows", "columns": [{"heading": "n", "path": "n"}]}}`
+	// last is the page that names no next; 0 for a list without an end.
+	instance := func(last int) *fake {
+		f := instanceOf(t, document(addon("sample", endless)))
+		n := 0
+		f.on("GET /api/portal/apps/sample/api/list", func(w http.ResponseWriter, r *http.Request) {
+			n++
+			if n == last {
+				fmt.Fprintf(w, `{"rows": [{"n": %d}, {"n": %d}], "next": null}`, 2*n-1, 2*n)
+				return
+			}
+			fmt.Fprintf(w, `{"rows": [{"n": %d}, {"n": %d}], "next": "c%d"}`, 2*n-1, 2*n, n)
+		})
+		return f
+	}
+	const path = "/api/portal/apps/sample/api/list"
+
+	allPages, allRows = 5, 1000
+	f := instance(0)
+	code, out, errs := f.zae(t, "sample", "list", "--all")
+	if code != exitcode.Failed || out != "" ||
+		!strings.Contains(errs, "failed: sample list: the list goes on past what --all reads, 5 pages or 1000 rows; none of it was printed") {
+		t.Errorf("a list without an end: want exit 1, no table and the line that names the bound, got %d %q %q", code, out, errs)
+	}
+	if n := f.count("GET", path); n != 5 {
+		t.Errorf("--all reads 5 pages and no further: %d", n)
+	}
+	// With --json each page is printed as it came, and the line says that
+	// they are not the whole list.
+	f = instance(0)
+	code, out, errs = f.zae(t, "sample", "list", "--all", "--json")
+	if code != exitcode.Failed || strings.Count(out, `"rows"`) != 5 || !strings.Contains(errs, "what was printed is not the whole list") {
+		t.Errorf("--json: want exit 1 and the line for it, got %d %q %q", code, out, errs)
+	}
+
+	// The rows' bound.
+	allPages, allRows = 1000, 6
+	f = instance(0)
+	code, out, errs = f.zae(t, "sample", "list", "--all")
+	if code != exitcode.Failed || out != "" || !strings.Contains(errs, "1000 pages or 6 rows") || f.count("GET", path) != 3 {
+		t.Errorf("the rows' bound: want exit 1 after 3 pages, got %d %q %q after %d", code, out, errs, f.count("GET", path))
+	}
+
+	// A list that ends at the bound is whole, and printed.
+	allPages, allRows = 5, 10
+	f = instance(5)
+	code, out, errs = f.zae(t, "sample", "list", "--all")
+	if code != exitcode.OK || !strings.HasSuffix(out, "9\n10\n") || errs != "" {
+		t.Errorf("a list that ends at the bound: %d %q %q", code, out, errs)
+	}
+	// Without --all, one page, whatever the bound.
+	allPages, allRows = 1, 1
+	f = instance(0)
+	if code, out, _ := f.zae(t, "sample", "list"); code != exitcode.OK || !strings.Contains(out, "more: --all lists them all") || f.count("GET", path) != 1 {
+		t.Errorf("without --all: %d %q", code, out)
 	}
 }
 

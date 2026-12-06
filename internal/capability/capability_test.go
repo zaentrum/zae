@@ -535,6 +535,7 @@ func TestRC23TheRulesOfASecretAndOfARead(t *testing.T) {
 	secret := func(in string) []Param { return []Param{{Name: "key", In: in, Secret: true}} }
 	query := json.RawMessage(`{"query": "{ plan { title } }", "result": "plan"}`)
 	mutation := json.RawMessage(`{"query": "mutation { remove }", "result": "remove"}`)
+	stream := &Output{Follow: &Follow{Stream: "/events"}}
 	for name, c := range map[string]struct {
 		cmd  Command
 		want Broken
@@ -558,6 +559,13 @@ func TestRC23TheRulesOfASecretAndOfARead(t *testing.T) {
 		"a plan by a mutation":              {Command{Method: "POST", Path: "/query", Confirm: &Confirm{Plan: &Read{Body: mutation}}}, ReadChanges},
 		"a wait by a mutation":              {Command{Method: "POST", Path: "/query", Wait: &Wait{Read: &Read{Body: mutation}}}, ReadChanges},
 		"a plan by a body that is none":     {Command{Method: "POST", Path: "/x", Confirm: &Confirm{Plan: &Read{Path: "/plan", Body: json.RawMessage(`{"id": 7}`)}}}, ReadChanges},
+		"a stream of a GET":                 {Command{Method: "get", Path: "/x", Output: stream}, 0},
+		"a stream of a query":               {Command{Method: "POST", Path: "/query", Body: query, Output: stream}, 0},
+		"a stream of a POST":                {Command{Method: "POST", Path: "/x", Output: stream}, FollowChanges},
+		"a stream of no method":             {Command{Path: "/x", Output: stream}, FollowChanges},
+		"a stream of a mutation":            {Command{Method: "POST", Path: "/query", Body: mutation, Output: stream}, FollowChanges},
+		"a stream of a GET that asks":       {Command{Method: "GET", Path: "/x", Confirm: &Confirm{}, Output: stream}, FollowChanges},
+		"a stream of a query that asks":     {Command{Method: "POST", Path: "/query", Body: query, Confirm: &Confirm{}, Output: stream}, FollowChanges},
 	} {
 		if got := rule(c.cmd); got != c.want {
 			t.Errorf("%s: rule %d, want %d", name, got, c.want)

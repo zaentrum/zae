@@ -2,6 +2,8 @@ package invoke
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -19,9 +21,10 @@ import (
 
 // An answer that is a file.
 //
-// It goes to --output FILE, written to a name ending .part and renamed once
-// the answer ended whole: nothing of it is cut, and an answer that breaks
-// off leaves nothing. A file that is there already is written over only with
+// It goes to --output FILE, written to a name ending .part — the file's own
+// name, a few letters that no other file's name has, and .part — and renamed
+// once the answer ended whole: nothing of it is cut, and an answer that
+// breaks off leaves nothing. A file that is there already is written over only with
 // --force. Where --output names a folder, and on a terminal where it is left
 // out, the file goes into that folder, or the current one, under the name
 // the answer gives itself — a name zae takes only as a name: one that holds
@@ -178,13 +181,12 @@ func (r *run) download(dest *destination) int {
 		}
 	}
 
-	part := path + ".part"
-	_ = os.Remove(part) // what an earlier run left
-	f, err := os.OpenFile(part, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+	f, err := partFile(path)
 	if err != nil {
 		errf("usage: %s cannot be written: %v", path, err)
 		return exitcode.Usage
 	}
+	part := f.Name()
 	progress := &progress{w: f, show: stderrIsTerminal()}
 	written, err := io.Copy(progress, watch)
 	progress.done()
@@ -205,6 +207,28 @@ func (r *run) download(dest *destination) int {
 	}
 	outf("wrote %s, %s", path, bytesText(float64(written)))
 	return exitcode.OK
+}
+
+// partFile creates the file an answer is written to until it ended whole:
+// beside the file it becomes, under a name of its own that ends .part and
+// that no file has. So a file that is there under such a name — a person's
+// own, or what another run of zae writes right now — is never opened, cut or
+// deleted: zae deletes only the file it made.
+func partFile(path string) (*os.File, error) {
+	dir, base := filepath.Dir(path), filepath.Base(path)
+	for try := 0; try < 100; try++ {
+		var random [6]byte
+		if _, err := rand.Read(random[:]); err != nil {
+			return nil, err
+		}
+		name := filepath.Join(dir, base+"."+hex.EncodeToString(random[:])+".part")
+		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+		if errors.Is(err, fs.ErrExist) {
+			continue
+		}
+		return f, err
+	}
+	return nil, errors.New("no name is free for the file while it is written")
 }
 
 // timedOut reports whether the read was ended for going too long without a

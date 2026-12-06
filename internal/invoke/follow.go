@@ -23,6 +23,12 @@ import (
 // none, zae prints each event as it comes. A stream that breaks is opened
 // again within 30 seconds, and the call made once.
 //
+// The call is made again, so it is a read: a command that declares a stream
+// and is none is not run (capability.FollowChanges). And a service does not
+// keep zae busy without an end: a stream that ends at once, before an event,
+// is opened a few times, each after a longer wait, and then no more; and an
+// event past its bound ends the command, and is not cut.
+//
 // --wait follows a state: zae makes the command's read every 5 seconds until
 // what the command waits for holds, and prints what it read last.
 
@@ -32,6 +38,13 @@ var (
 	// reopenMost.
 	reopenFirst = time.Second
 	reopenMost  = 30 * time.Second
+	// A stream that ends before it sent an event, and sooner than atOnce
+	// after it was opened, ended at once. zae opens it again, waiting longer
+	// each time, and after reopenTries of them in a row no more: a route
+	// that answers and closes is no stream, and zae does not call it, and
+	// the command's read with it, for as long as it is left running.
+	atOnce      = 5 * time.Second
+	reopenTries = 5
 	// waitEvery is how often --wait reads.
 	waitEvery = 5 * time.Second
 	// waitMost is the longest a command's wait may say it lasts, and how
@@ -39,8 +52,10 @@ var (
 	waitMost = 60 * time.Minute
 )
 
-// maxEventLine bounds one line of a stream.
-const maxEventLine = 1 << 20
+// maxEvent bounds one event of a stream, and so each line of it. An event
+// past it is not cut: the command ends, and says so. A variable, so that a
+// test is small.
+var maxEvent = 1 << 20
 
 // pause waits for d, or less where the session ends: false then.
 func (r *run) pause(d time.Duration) bool {
@@ -77,7 +92,7 @@ func (r *run) follow(part *capability.Output, printed []any) int {
 		return r.failed(err, nil)
 	}
 
-	wait, opened, said := reopenFirst, false, false
+	wait, opened, said, empty := reopenFirst, false, false, 0
 	for {
 		resp, err := r.c.open(r.s.ctx, stream, "text/event-stream")
 		var noAnswer *errNoAnswer
@@ -89,7 +104,6 @@ func (r *run) follow(part *capability.Output, printed []any) int {
 		case err != nil:
 			return r.failed(err, stream)
 		default:
-			wait, said = reopenFirst, false
 			if opened && len(f.Key) > 0 {
 				// Open again after a break: the call is made once, for what
 				// the stream did not say meanwhile.
@@ -99,7 +113,9 @@ func (r *run) follow(part *capability.Output, printed []any) int {
 				}
 			}
 			opened = true
+			began, events := time.Now(), 0
 			code, ok := r.events(resp.Body, func(data string) (int, bool) {
+				events++
 				if len(f.Key) > 0 {
 					return r.readAgain(part, f, seen)
 				}
@@ -113,6 +129,17 @@ func (r *run) follow(part *capability.Output, printed []any) int {
 			resp.Body.Close()
 			if !ok {
 				return code
+			}
+			if r.s.interrupted() {
+				return r.s.exitCode()
+			}
+			if events > 0 || time.Since(began) >= atOnce {
+				// The stream was there, and broke: opened again as soon as
+				// the first time.
+				wait, said, empty = reopenFirst, false, 0
+			} else if empty++; empty >= reopenTries {
+				errf("failed: %s: its stream ended %d times in a row before it sent an event; zae stops opening it", r.name(), empty)
+				return exitcode.Failed
 			}
 		}
 		if r.s.interrupted() {
@@ -134,11 +161,21 @@ func (r *run) follow(part *capability.Output, printed []any) int {
 // events reads server-sent events from a stream and hands each one's data to
 // handle, until the stream ends or handle says to stop (ok false, with the
 // exit code).
+//
+// One event is maxEvent at most, its lines together. A longer one is not cut
+// and not skipped, and the stream is not opened again for it: the command
+// ends with the line that names the bound.
 func (r *run) events(body io.Reader, handle func(data string) (int, bool)) (code int, ok bool) {
+	tooLarge := func() (int, bool) {
+		errf("failed: %s: an event of its stream is larger than %s, the most zae reads of one; the stream was closed", r.name(), bytesText(float64(maxEvent)))
+		return exitcode.Failed, false
+	}
+	// A line is as long as an event at most: the scanner's buffer starts
+	// below the bound, which is the longest line it then takes.
 	sc := bufio.NewScanner(body)
-	sc.Buffer(make([]byte, 64<<10), maxEventLine)
+	sc.Buffer(make([]byte, 0, min(64<<10, maxEvent)), maxEvent)
 	var data []string
-	some := false
+	some, size := false, 0
 	for sc.Scan() {
 		line := sc.Text()
 		switch {
@@ -148,15 +185,21 @@ func (r *run) events(body io.Reader, handle func(data string) (int, bool)) (code
 					return code, false
 				}
 			}
-			data, some = nil, false
+			data, some, size = nil, false, 0
 		case strings.HasPrefix(line, ":"):
 			// A comment: what a service sends to keep the stream open.
 		default:
 			some = true
 			if value, isData := strings.CutPrefix(line, "data:"); isData {
+				if size += len(value) + 1; size > maxEvent {
+					return tooLarge()
+				}
 				data = append(data, strings.TrimPrefix(value, " "))
 			}
 		}
+	}
+	if errors.Is(sc.Err(), bufio.ErrTooLong) {
+		return tooLarge()
 	}
 	return exitcode.OK, true
 }

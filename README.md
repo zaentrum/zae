@@ -101,18 +101,25 @@ declares, and what the portal leaves out — is
 - **An answer** prints as the command's output says — a table, lines of a
   label and its value, sentences; `--json` prints it as it came. A list is
   paged: `--limit N` sets how many rows, `--all` follows every page.
-- **A file out** goes to `--output FILE`, written to `FILE.part` and renamed
-  once the answer ended whole; `--force` writes over a file that is there.
-  Into a folder, or on a terminal without `--output`, it takes the name the
-  answer gives — as a name only. Without `--output` and without a terminal it
-  goes to stdout. No answer is cut.
+- **A file out** goes to `--output FILE`, written beside it to a name of its
+  own that ends `.part` and renamed once the answer ended whole; `--force`
+  writes over a file that is there. Into a folder, or on a terminal without
+  `--output`, it takes the name the answer gives — as a name only. Without
+  `--output` and without a terminal it goes to stdout.
+- **No answer is cut.** A file is written whole, whatever its length. What
+  zae holds in memory it reads to a bound, and past it the command fails with
+  the line that names the bound, exit `1`: 64 MiB of an answer that is no
+  file, 1 MiB of one event of a stream, and with `--all` 1,000 pages or
+  100,000 rows.
 - **A file in** is read from the path typed for it, or from stdin for `-`,
   and named with its size before it is sent.
 - **A secret** never goes on the command line: `--password` alone asks for it
   without echo, `--password-file FILE` and `--password-stdin` read it. It is
   never printed.
 - **`--follow`** keeps a command's stream open until Ctrl-C; **`--wait`**
-  stays until what the command waits for holds, at most `--timeout`.
+  stays until what the command waits for holds, at most `--timeout`. A stream
+  that breaks is opened again; one that ends at once, before an event, five
+  times in a row is not: exit `1`.
 
 What the document describes is a call zae makes with your bearer, so zae
 holds every command to the rules whoever wrote the document:
@@ -121,10 +128,18 @@ holds every command to the rules whoever wrote the document:
   the document names for it, and only for a service it marks `platform`; an
   addon's through the portal's app proxy, under its own key.
 - **No redirect is followed** — the call, the reads of its plan and its wait,
-  its stream, a file, a check. A 3xx is the service's refusal.
+  its stream, a file, a check, and the question to discovery itself. A 3xx is
+  the service's refusal.
 - A command is not run, with nothing sent and no file read, where an addon
   names a base, a path can leave its service, a file or a secret input has a
   default, or two services share a name or a proxy key.
+- **A secret goes into a body, and nowhere else.** A command that would put
+  one into a path or a query is not run, and what a service says back is
+  printed without it.
+- **Only a read is made again.** A wait reads, and so does a plan: a GET, or
+  a GraphQL query. A command that declares a stream to follow is itself a
+  read with no question before it, or it is not run; and `--all` is taken
+  only for a list whose call is one.
 - **Text, and nothing else**: a control character or a bidirectional
   formatting character in a descriptor's words or in an answer is printed as
   a space, and with `--json` as an escape.

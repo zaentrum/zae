@@ -45,6 +45,9 @@ const (
 	// ReadChanges: a read — of a plan, of a wait — declares a body that is
 	// no GraphQL query. A read changes nothing.
 	ReadChanges
+	// FollowChanges: the command declares a stream to follow, and its own
+	// call is no read. What is followed is called again.
+	FollowChanges
 )
 
 // RuleError is a rule broken, with what the line that says so names.
@@ -85,6 +88,8 @@ func (e *RuleError) Error() string {
 		return fmt.Sprintf("%s declares the secret %s where an address would carry it, and zae sends a secret in a body alone; nothing was sent", e.subject(), e.Input)
 	case ReadChanges:
 		return fmt.Sprintf("%s declares a read for its %s that is neither a GET nor a GraphQL query, and a read changes nothing; nothing was sent", e.subject(), e.Read)
+	case FollowChanges:
+		return fmt.Sprintf("%s declares a stream to follow and is no read: its call is neither a GET nor a GraphQL query, or it asks first. What is followed is called again, so it changes nothing; nothing was sent", e.subject())
 	}
 	return "the descriptor breaks a rule"
 }
@@ -331,6 +336,15 @@ func (s *Descriptor) CommandRules(c *Command) *RuleError {
 	if c.Output != nil && c.Output.Follow != nil {
 		if err := leaves(c.Output.Follow.Stream); err != nil {
 			return err
+		}
+		// What is followed is called again — at each event, and each time
+		// its stream is opened again — so it changes nothing: a GET or a
+		// GraphQL query, and no question before it. The command is not run
+		// at all, with --follow or without: portal-api leaves such a
+		// descriptor out, and one that comes through it all the same is not
+		// one whose words zae goes by.
+		if !c.Reads() {
+			return &RuleError{Rule: FollowChanges, Service: s.Service, Command: c.Name}
 		}
 	}
 	return nil

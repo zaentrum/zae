@@ -20,6 +20,10 @@ import (
 //   - where it names neither, zae asks for one row more than it prints, and
 //     there are more where that row comes. The next page starts after the
 //     last row printed, and --all stops at a page that brings no row more.
+//
+// --all makes the command's call once for each page, so it is taken only for
+// a command whose call is a read (ownFlagsFit), and it reads allPages pages
+// or allRows rows at most.
 
 const (
 	// pageDefault is how many rows a list prints where its page names no
@@ -27,6 +31,16 @@ const (
 	// never more.
 	pageDefault = 50
 	pageMost    = 500
+)
+
+// allPages and allRows are the most --all reads: a list of the platform is
+// far below either, and a service that always names one page more does not
+// keep zae reading, and holding what it read, without an end. A list that
+// goes on past them is not cut: the command fails, and says so. Variables,
+// so that a test is small.
+var (
+	allPages = 1000
+	allRows  = 100000
 )
 
 // pageMax is the most --limit takes for a page.
@@ -101,7 +115,7 @@ func (r *run) list() int {
 		total  any
 		more   bool
 	)
-	for {
+	for pages := 1; ; pages++ {
 		cl, err := build(r.cmd, r.spec(), r.in, pageOf(page, size, len(rows), cursor), r.plan)
 		if err != nil {
 			return r.failed(err, nil)
@@ -137,6 +151,15 @@ func (r *run) list() int {
 		starts := page.Offset != "" || (page.Cursor != "" && string(cursor) != string(before))
 		if !own.all || !more || len(got) == 0 || !starts {
 			break
+		}
+		if pages >= allPages || len(rows) >= allRows {
+			printed := "none of it was printed"
+			if own.json || !first.json {
+				printed = "what was printed is not the whole list"
+			}
+			errf("failed: %s: the list goes on past what --all reads, %d pages or %d rows; %s. Narrow the list with its inputs",
+				r.name(), allPages, allRows, printed)
+			return exitcode.Failed
 		}
 	}
 

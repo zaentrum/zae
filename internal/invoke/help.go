@@ -83,16 +83,18 @@ func (r *run) help() {
 		own = append(own, [2]string{"--yes", "go on without asking"})
 	}
 	if cmd.Page != nil {
-		own = append(own,
-			[2]string{"--limit N", fmt.Sprintf("how many rows, %d at most", pageMax(cmd.Page))},
-			[2]string{"--all", "every page"})
+		own = append(own, [2]string{"--limit N", fmt.Sprintf("how many rows, %d at most", pageMax(cmd.Page))})
+		if cmd.Reads() {
+			// --all makes the call once for each page: taken where it reads.
+			own = append(own, [2]string{"--all", "every page"})
+		}
 	}
 	if cmd.Output != nil && cmd.Output.File {
 		own = append(own,
 			[2]string{"--output FILE", "where the file goes: a file, or a folder for the name the answer gives it"},
 			[2]string{"--force", "write over a file that is there already"})
 	}
-	if cmd.Output != nil && cmd.Output.Follow != nil {
+	if cmd.Output != nil && cmd.Output.Follow != nil && cmd.Reads() {
 		own = append(own, [2]string{"--follow", "stay, and print what is new until Ctrl-C"})
 	}
 	if cmd.Wait != nil {

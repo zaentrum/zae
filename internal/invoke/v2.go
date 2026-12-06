@@ -127,6 +127,10 @@ func (r *run) ownFlagsFit() error {
 	switch {
 	case (own.given["limit"] || own.given["all"]) && cmd.Page == nil:
 		return usagef("%s is no paged list, and takes neither --limit nor --all", r.name())
+	case own.all && !cmd.Reads():
+		// --all makes the command's call once for each page. Only a read
+		// is made again: a GET or a GraphQL query, and no question before it.
+		return usagef("%s is a list whose call is no read, and zae makes a call again only where it reads: it takes no --all. --limit sets how many rows its one call lists", r.name())
 	case (own.given["output"] || own.given["force"]) && !file:
 		return usagef("%s answers with no file, and takes neither --output nor --force", r.name())
 	case own.follow && !follows:
