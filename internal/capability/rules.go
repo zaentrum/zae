@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 )
 
 // The rules of whose descriptor it is, as zae holds them.
@@ -136,20 +135,27 @@ func FlagName(input string) string {
 }
 
 // PathRule is the rule of a path, for every path a descriptor declares: a
-// command's, a read's in plan and wait, a stream's and a check's. It starts
-// with /; it has no //, no . or .. segment, spelled out or percent-encoded,
-// no \ and no encoded / or \; it names no scheme or host; it has no #
-// fragment, no space and no control character. A query is allowed.
+// command's, a read's in plan and wait, a stream's and a check's, and for a
+// platform service's base. It starts with /; it has no //, no . or ..
+// segment, spelled out or percent-encoded, no \ and no encoded / or \; it
+// names no scheme or host; it has no # fragment, no space and no control
+// character. A query is allowed.
 //
 // It holds a path to the service it is declared for, whatever a proxy in
-// front of the platform does with dot segments. So what a proxy may read as
-// a dot segment is refused in every spelling of it: spelled out,
-// percent-encoded, encoded twice — a path holds no % once it is decoded —
-// and with a parameter after it, /a/.;x/b, which some servers take off
-// before they resolve the segment. A control character is refused encoded as
-// it is spelled out, and so are bytes that are no UTF-8 — a dot in more
-// bytes than it takes — and the characters another form of text reads as a
-// dot or a slash. portal-api holds every descriptor to the same rule.
+// front of the platform does with dot segments.
+//
+// A path is printable ASCII and nothing else, as it is written and once it is
+// decoded. So nothing in it is a dot or a slash only to whoever reads it in
+// another form of the text — the two dot leader, the small reverse solidus,
+// a full-width full stop, a dot in more bytes than it takes — nothing in it
+// turns the direction of a line or takes no room in it, and no control
+// character is in it, spelled out or encoded.
+//
+// What a proxy may read as a dot segment is refused in every spelling of it:
+// spelled out, percent-encoded, encoded twice — a path holds no % once it is
+// decoded — and with a parameter after it, /a/.;x/b, which some servers take
+// off before they resolve the segment. portal-api holds every descriptor to
+// the same rule, in the same words.
 func PathRule(p string) error {
 	switch {
 	case !strings.HasPrefix(p, "/"):
@@ -158,8 +164,10 @@ func PathRule(p string) error {
 		return errors.New("must not contain '//'")
 	case strings.Contains(p, "://"):
 		return errors.New("must not carry a scheme")
-	case hasControl(p) || strings.ContainsAny(p, "\\# "):
-		return errors.New("must not contain spaces, fragments, backslashes or control characters")
+	case strings.ContainsAny(p, "\\# "):
+		return errors.New("must not contain spaces, fragments or backslashes")
+	case !printableASCII(p):
+		return errors.New("must hold printable ASCII only")
 	}
 	path := p
 	if i := strings.IndexByte(path, '?'); i >= 0 {
@@ -175,12 +183,8 @@ func PathRule(p string) error {
 		return errors.New("contains an invalid percent-escape")
 	case strings.Contains(decoded, "%"):
 		return errors.New("must not contain an encoded '%'")
-	case !utf8.ValidString(decoded):
-		return errors.New("must not contain bytes that are no UTF-8")
-	case hasControl(decoded):
-		return errors.New("must not contain an encoded control character")
-	case strings.ContainsAny(decoded, readsAsDotOrSlash):
-		return errors.New("must not contain a character that reads as '.', '/' or '\\' in another form")
+	case !printableASCII(decoded):
+		return errors.New("must hold printable ASCII only once it is decoded")
 	case strings.Contains(decoded, ".."):
 		return errors.New("must not contain '..'")
 	}
@@ -192,11 +196,16 @@ func PathRule(p string) error {
 	return nil
 }
 
-// readsAsDotOrSlash are the characters that a proxy which brings text into
-// one form reads as a dot, a slash or a backslash: the one dot leader, the
-// small and the full-width full stop, the full-width solidus and reverse
-// solidus. No path of a service holds one.
-var readsAsDotOrSlash = string([]rune{0x2024, 0xfe52, 0xff0e, 0xff0f, 0xff3c})
+// printableASCII reports whether s holds nothing but the characters from the
+// space to the tilde: no control character, and no byte past ASCII.
+func printableASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] > 0x7e {
+			return false
+		}
+	}
+	return true
+}
 
 // hasControl reports a control character: C0, DEL or C1.
 func hasControl(s string) bool {

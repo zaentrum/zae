@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -262,19 +263,27 @@ func TestRC23WhatZaeCannotReadCostsOnlyItself(t *testing.T) {
 	}
 }
 
-// lookalikes spells characters that read as a dot or a slash in another form
-// of the text: two one dot leaders, two full-width full stops, a full-width
-// solidus and a full-width reverse solidus.
-func lookalikes(from, to int) string {
-	return string([]rune{0x2024, 0x2024, 0xff0e, 0xff0e, 0xff0f, 0xff3c}[from:to])
+// notASCII are characters a path must not hold: those another form of the
+// text reads as a dot, as two, as three, or as a slash or a backslash — the
+// one, two and three dot leaders, the small and the full-width full stop, the
+// vertical two dot leader and the vertical ellipsis, the full-width solidus,
+// the small and the full-width reverse solidus — those that turn the
+// direction of a line, those that take no room in it, and a letter with an
+// accent.
+var notASCII = []rune{
+	0x2024, 0x2025, 0x2026, 0xfe52, 0xff0e, 0xfe30, 0xfe19, 0xff0f, 0xfe68, 0xff3c,
+	0x202e, 0x2066, 0x2069, 0x200e, 0x061c,
+	0x200b, 0x200d, 0x2060, 0xfeff, 0x00ad,
+	0x00e9, 0x00a0,
 }
 
-// R.C23: the rule of a path, as portal-api holds it too.
+// R.C23: the rule of a path, as portal-api holds it too, in the same words:
+// printable ASCII and nothing else, as it is written and once it is decoded.
 func TestRC23TheRuleOfAPath(t *testing.T) {
 	for _, p := range []string{
 		"/api/things", "/api/things/{id}", "/api/things/{id}/parts/{part}", "/api/things?kind=movie&limit=5",
 		"/query", "/", "/api/a.b/c", "/api/.hidden", "/api/things/{id}.json", "/api/a%20b", "/api/things?next=%2Fhome",
-		"/api/things;v=1/{id}", "/api/a;b/c", "/api/things?q=100%25", "/api/%C3%A9",
+		"/api/things;v=1/{id}", "/api/a;b/c", "/api/things?q=100%25", "/api/a%7Eb", "/api/~user/a_b-c!$&'()*+,=:@",
 	} {
 		if err := PathRule(p); err != nil {
 			t.Errorf("%q holds to the rule of a path, and is refused: %v", p, err)
@@ -293,14 +302,49 @@ func TestRC23TheRuleOfAPath(t *testing.T) {
 		"/a%00b", "/x/%00", "/a%0ab", "/x/%0d%0aX-H:%20v", "/a%1bb", "/a%7fb", "/a%c2%85b",
 		// A dot segment with a parameter after it.
 		"/a/.;/b", "/x/.;/y", "/a/..;/b", "/x/..;/y", "/a/.;x=1/b", "/a/..;x", "/a/%2e;/b", "/a/%2e%2e;x/b", "/..;/people",
-		// A dot in more bytes than it takes, and the characters that read
-		// as a dot or a slash in another form of the text.
-		"/x/%c0%ae%c0%ae/y", "/x/%c0%af/y", "/a%ff", "/" + lookalikes(0, 2) + "/x", "/" + lookalikes(2, 4) + "/x", "/a" + lookalikes(4, 5) + "b",
-		"/a" + lookalikes(5, 6) + "b", "/%E2%80%A4%E2%80%A4/x", "/%EF%BC%8E%EF%BC%8E/x", "/a%EF%BC%8Fb",
+		// A dot in more bytes than it takes, and bytes that are no text.
+		"/x/%c0%ae%c0%ae/y", "/x/%c0%af/y", "/a%ff", "/a%80b", "/a\xffb", "/a\xc0\xaeb",
+		// What is past ASCII, encoded: the two dot leader, the vertical two
+		// dot leader, the small reverse solidus, a letter with an accent, and
+		// in a query's place too where it is spelled out.
+		"/%E2%80%A5/x", "/%EF%B8%B0/x", "/a%EF%B9%A8b", "/%E2%80%A4%E2%80%A4/x", "/%EF%BC%8E%EF%BC%8E/x", "/a%EF%BC%8Fb", "/api/%C3%A9",
+		"/a%E2%80%AEb", "/a%E2%80%8Bb", "/a?q=" + string(rune(0x202e)), "/a?q=" + string(rune(0x00e9)),
 	} {
 		if err := PathRule(p); err == nil {
 			t.Errorf("%q breaks the rule of a path, and is taken", p)
 		}
+	}
+	// Each character past ASCII, spelled out and encoded, alone and as the
+	// segment it would be read as.
+	for _, r := range notASCII {
+		spelled, encoded := string(r), url.PathEscape(string(r))
+		for _, p := range []string{"/a" + spelled + "b", "/" + spelled + "/x", "/" + spelled + spelled + "/x", "/a" + encoded + "b", "/" + encoded + "/x", "/" + encoded + encoded + "/x"} {
+			if err := PathRule(p); err == nil || !strings.Contains(err.Error(), "printable ASCII") {
+				t.Errorf("%U in a path, %q: want it refused as no printable ASCII, got %v", r, p, err)
+			}
+		}
+	}
+	// The same for a check's path, and for a platform service's base.
+	twoDots := string(rune(0x2025))
+	platform := &Document{CapabilityVersion: 2, Services: []Descriptor{{CapabilityVersion: 2, Service: "catalog", Kind: "platform", Base: "/api/manage"}}}
+	svc := &platform.Services[0]
+	for _, path := range []string{"/" + twoDots + "/portal", "/%EF%B8%B0/portal", "/a%EF%B9%A8b", "/health" + string(rune(0x200b))} {
+		if rule := svc.CheckRules(&Check{Name: "x", Path: path}); rule == nil || rule.Rule != LeavesService {
+			t.Errorf("a check at %q is held to the rule of a path: %v", path, rule)
+		}
+		if rule := svc.CommandRules(&Command{Name: "x", Method: "GET", Path: path}); rule == nil || rule.Rule != LeavesService {
+			t.Errorf("a platform service's command at %q is held to the rule of a path: %v", path, rule)
+		}
+	}
+	for _, base := range []string{"/api/manage" + string(rune(0x200b)), "/api" + string(rune(0xff0f)) + "manage", "/api/" + twoDots, "/api/%E2%80%A5", "/api/%EF%B9%A8manage"} {
+		svc.Base = base
+		if rule := platform.ServiceRules(svc); rule == nil || rule.Rule != LeavesService {
+			t.Errorf("a platform service's base %q is held to the rule of a path: %v", base, rule)
+		}
+	}
+	svc.Base = "/api/manage"
+	if rule := platform.ServiceRules(svc); rule != nil {
+		t.Errorf("a base of printable ASCII is taken: %v", rule)
 	}
 	for input, flag := range map[string]string{"proxyUrl": "proxy-url", "host": "host", "fromName": "from-name", "ratingCap": "rating-cap", "alertsTo": "alerts-to"} {
 		if got := FlagName(input); got != flag {

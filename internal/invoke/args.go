@@ -242,21 +242,16 @@ func parseLine(args []string, resolve func(words []string) (*capability.Command,
 				return nil, nil, usagef("--%s is a secret and is never taken from the command line: give --%s alone to be asked for it, --%s-file FILE, or --%s-stdin",
 					flag, flag, flag, flag)
 			}
-			// Nor is the word after it: typed there, a secret would be taken
-			// for an argument, shown in the plan and sent as one. The flag
-			// takes nothing, so nothing that is no flag may follow it — and
-			// the word is not repeated.
-			if i+1 < len(args) && args[i+1] != "--" {
-				if following, _, _ := cutFlag(args[i+1]); following == "" {
-					flag := capability.FlagName(p.Name)
-					return nil, nil, usagef("--%s takes no value, and the word after it is neither taken nor sent: a secret is asked for, or read from --%s-file FILE or --%s-stdin. Put the command's arguments before --%s",
-						flag, flag, flag, flag)
-				}
+			if err := afterSecret(args, i, cmd, p); err != nil {
+				return nil, nil, err
 			}
 			g.bare = true
 		case flagSecretStdin:
 			if hasValue {
 				return nil, nil, usagef("--%s takes no value: it reads the secret from stdin", name)
+			}
+			if err := afterSecret(args, i, cmd, p); err != nil {
+				return nil, nil, err
 			}
 			g.bare = true
 		default: // flagValue, flagSecretFile
@@ -269,6 +264,32 @@ func parseLine(args []string, resolve func(words []string) (*capability.Command,
 	}
 	settle()
 	return cl, cmd, nil
+}
+
+// afterSecret holds what follows a secret's flag that takes no value — the
+// flag alone, or its -stdin — at args[i]. Nothing typed there is the secret:
+// taken for an argument it would be shown in the plan and sent as one, so
+// what follows is a flag zae knows for the command, or the end of the line.
+// Anything else is usage, and the line does not repeat it — not a word, not
+// what comes after a --, which only makes an argument of whatever it is, and
+// not a flag the command doesn't have, which is as likely a secret that
+// starts with a dash.
+func afterSecret(args []string, i int, cmd *capability.Command, p *capability.Param) error {
+	if i+1 >= len(args) {
+		return nil
+	}
+	if following, _, _ := cutFlag(args[i+1]); following != "" {
+		if following == "h" {
+			following = "help"
+		}
+		if _, kind := kindOf(cmd, following); capability.OwnFlags[following] || kind != flagUnknown {
+			return nil
+		}
+	}
+	given, _, _ := cutFlag(args[i])
+	flag := capability.FlagName(p.Name)
+	return usagef("--%s takes no value, and what follows it is no flag of %s, so it is neither taken nor sent: a secret is asked for, or read from --%s-file FILE or --%s-stdin. Put the command's arguments before --%s",
+		given, cmd.Name, flag, flag, given)
 }
 
 // set takes one of zae's own flags.

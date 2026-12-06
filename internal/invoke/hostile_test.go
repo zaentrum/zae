@@ -677,10 +677,12 @@ func TestRC23ASecretInputInAnAddressIsNotRun(t *testing.T) {
 	}
 }
 
-// R.C23, a hostile case: the word after a secret's flag is not taken. The
-// flag takes no value, so a secret typed after it would be taken for an
-// argument, shown in the plan and sent as one: zae refuses the line, and
-// does not repeat the word.
+// R.C23, a hostile case: what follows a secret's flag is not taken. The flag
+// takes no value — alone, and as --<name>-stdin — so a secret typed after it
+// would be taken for an argument, shown in the plan and sent as one. zae
+// refuses the line and does not repeat what was typed: a word; whatever comes
+// after a --, which makes an argument of anything; and a flag the command
+// doesn't have, which is as likely a secret that starts with a dash.
 func TestRC23TheWordAfterASecretsFlagIsNotTaken(t *testing.T) {
 	const typed = "hunter2-typed-by-mistake"
 	t.Setenv(instance.TokenEnv, "the-bearer")
@@ -689,27 +691,50 @@ func TestRC23TheWordAfterASecretsFlagIsNotTaken(t *testing.T) {
 	  "confirm": {}}`)))
 	f.fallback = func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{}`) }
 	asked := secretTyped(t, "the-one-asked-for")
-	for _, args := range [][]string{
-		{"set", "--password", typed}, {"set", "mia", "--password", typed}, {"set", "--password", typed, "--yes"},
-		{"set", "--note", "x", "--password", typed, "--note", "y"}, {"set", "--password", "-"},
-	} {
-		person(t, "y\n")
-		code, out, errs := f.zae(t, "sample", args...)
-		if code != exitcode.Usage || !strings.Contains(errs, "--password takes no value, and the word after it is neither taken nor sent") {
-			t.Errorf("zae sample %v: want exit 2 and the usage line for it, got %d %q", args[:1], code, errs)
+	opened := filesOpened(t)
+	// --url first: what follows a -- is an argument.
+	zae := func(args ...string) (int, string, string) {
+		return capture(t, func() int { return Run("sample", append([]string{"--url", f.URL}, args...)) })
+	}
+	for _, flag := range []string{"--password", "--password-stdin"} {
+		for _, args := range [][]string{
+			{"set", flag, typed}, {"set", "mia", flag, typed}, {"set", flag, typed, "--yes"},
+			{"set", "--note", "x", flag, typed, "--note", "y"}, {"set", flag, "-"},
+			// After a --, anything is an argument.
+			{"set", flag, "--", typed}, {"set", "mia", flag, "--", typed, "--yes"}, {"set", flag, "--"},
+			// A flag the command doesn't have: a secret that starts with a dash.
+			{"set", flag, "-" + typed}, {"set", flag, "--" + typed}, {"set", "mia", flag, "--" + typed + "=x", "--yes"}, {"set", flag, "-" + typed, typed},
+		} {
+			person(t, "y\n")
+			code, out, errs := zae(args...)
+			if code != exitcode.Usage || !strings.Contains(errs, flag+" takes no value, and what follows it is no flag of set, so it is neither taken nor sent") {
+				t.Errorf("zae sample %s …: want exit 2 and the usage line for it, got %d %q", flag, code, errs)
+			}
+			noSecret(t, typed, out, errs)
+			if strings.Contains(errs, "takes no --") {
+				t.Errorf("the line for a flag the command doesn't have repeats it: %q", errs)
+			}
 		}
-		noSecret(t, typed, out, errs)
 	}
 	f.nothingSent(t)
-	if *asked != 0 {
-		t.Errorf("nothing is asked for on a line zae refuses: %d questions", *asked)
+	if *asked != 0 || len(*opened) != 0 {
+		t.Errorf("nothing is asked for and nothing is read on a line zae refuses: %d questions, %v", *asked, *opened)
 	}
-	// The flag last, before another flag, or before the end of the flags:
+	// The flag last, or before a flag the command has, zae's own included:
 	// the secret is asked for.
-	for _, args := range [][]string{{"set", "mia", "--password"}, {"set", "--password", "--note", "x", "mia"}, {"set", "--password", "--", "mia"}} {
+	for _, args := range [][]string{
+		{"set", "mia", "--password"}, {"set", "--password", "--note", "x", "mia"}, {"set", "mia", "--password", "--note=x"},
+		{"set", "mia", "--password", "--yes"}, {"set", "mia", "--password", "--json"},
+	} {
 		person(t, "y\n")
-		// --url first: what follows a -- is an argument.
-		if code, _, errs := capture(t, func() int { return Run("sample", append([]string{"--url", f.URL}, args...)) }); code != exitcode.OK {
+		if code, _, errs := zae(args...); code != exitcode.OK {
+			t.Errorf("zae sample %v: %d %q", args, code, errs)
+		}
+	}
+	// And --<name>-stdin last, or before a flag the command has, reads it.
+	for _, args := range [][]string{{"set", "mia", "--password-stdin", "--yes"}, {"set", "mia", "--yes", "--password-stdin"}} {
+		piped(t, "the-one-asked-for\n")
+		if code, _, errs := zae(args...); code != exitcode.OK {
 			t.Errorf("zae sample %v: %d %q", args, code, errs)
 		}
 	}
@@ -717,6 +742,14 @@ func TestRC23TheWordAfterASecretsFlagIsNotTaken(t *testing.T) {
 		if c.body != `{"user":"mia","password":"the-one-asked-for"}` && c.body != `{"user":"mia","note":"x","password":"the-one-asked-for"}` {
 			t.Errorf("what is sent is the argument and the secret asked for: %s", c.body)
 		}
+	}
+	if n := len(f.got()); n != 7 {
+		t.Errorf("each of the seven lines zae takes makes its call: %d", n)
+	}
+	// --help after it is zae's own flag: the help is printed, and nothing is
+	// asked for.
+	if code, out, _ := zae("set", "--password", "-h"); code != exitcode.OK || !strings.Contains(out, "zae sample set") || *asked != 5 {
+		t.Errorf("--help after a secret's flag: %d %q, %d questions", code, out, *asked)
 	}
 }
 
