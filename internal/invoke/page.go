@@ -1,0 +1,161 @@
+package invoke
+
+import (
+	"encoding/json"
+	"strconv"
+
+	"github.com/zaentrum/zae/internal/capability"
+	"github.com/zaentrum/zae/internal/exitcode"
+)
+
+// Pages.
+//
+// A list prints as many rows as its page declares; --limit sets how many,
+// and --all follows every page. After the rows zae prints the count of all
+// where the page names a total, or that there are more:
+//
+//   - where the page names a total, there are more while fewer rows are
+//     printed than it counts;
+//   - where it names a next, there are more while the answer gives a cursor;
+//   - where it names neither, zae asks for one row more than it prints, and
+//     there are more where that row comes. The next page starts after the
+//     last row printed, and --all stops at a page that brings no row more.
+
+const (
+	// pageDefault is how many rows a list prints where its page names no
+	// default; pageMost the most --limit takes, where it names no max and
+	// never more.
+	pageDefault = 50
+	pageMost    = 500
+)
+
+// pageMax is the most --limit takes for a page.
+func pageMax(p *capability.Page) int {
+	if p.Max > 0 && p.Max < pageMost {
+		return p.Max
+	}
+	return pageMost
+}
+
+// pagedPart is the part of an output whose table is the paged list: the
+// output itself, or among its sections the last that is a table. nil where
+// there is no output: the answer itself is the list.
+func pagedPart(o *capability.Output) *capability.Output {
+	if o == nil {
+		return nil
+	}
+	for i := len(o.Sections) - 1; i >= 0; i-- {
+		if sec := &o.Sections[i].Output; sec.Items != nil || len(sec.Columns) > 0 {
+			return sec
+		}
+	}
+	return o
+}
+
+// pageOf are the inputs zae fills for one page: how many, and where it
+// starts.
+func pageOf(p *capability.Page, size, printed int, cursor json.RawMessage) map[string]json.RawMessage {
+	paged := map[string]json.RawMessage{}
+	if p.Size != "" {
+		paged[p.Size] = json.RawMessage(strconv.Itoa(size))
+	}
+	if p.Offset != "" {
+		paged[p.Offset] = json.RawMessage(strconv.Itoa(printed))
+	}
+	if p.Cursor != "" && cursor != nil {
+		paged[p.Cursor] = cursor
+	}
+	return paged
+}
+
+// list runs a command whose answer is a paged list.
+func (r *run) list() int {
+	page, own := r.cmd.Page, &r.cl.own
+	most := pageMax(page)
+	if own.given["limit"] && own.limit > most {
+		return fail(usagef("--limit takes %d at most for %s", most, r.name()))
+	}
+	n := page.Default
+	if n <= 0 {
+		n = pageDefault
+	}
+	if own.given["limit"] {
+		n = own.limit
+	}
+	if n > most {
+		n = most
+	}
+	// Without a total and without a cursor, one row more than is printed
+	// says whether there are more.
+	probe := page.Total == "" && page.Next == ""
+	size := n
+	if probe {
+		size++
+	}
+	part := pagedPart(r.cmd.Output)
+
+	var (
+		first  *answer
+		rows   []any
+		cursor json.RawMessage
+		total  any
+		more   bool
+	)
+	for {
+		cl, err := build(r.cmd, r.spec(), r.in, pageOf(page, size, len(rows), cursor), r.plan)
+		if err != nil {
+			return r.failed(err, nil)
+		}
+		ans, err := r.c.send(r.s.ctx, cl)
+		if err != nil {
+			return r.failed(err, cl)
+		}
+		if first == nil {
+			first = ans
+		}
+		if own.json || !ans.json {
+			printAsItCame(stdout, ans.raw)
+		}
+		got := rowsOf(part, ans.value)
+		more = false
+		if probe && len(got) > n {
+			got, more = got[:n], true
+		}
+		rows = append(rows, got...)
+		before := cursor
+		switch {
+		case page.Total != "":
+			total = at(ans.value, page.Total)
+			count, ok := number(total)
+			more = ok && float64(len(rows)) < count
+		case page.Next != "":
+			next := at(ans.value, page.Next)
+			more, cursor = holdsValue(next), encode(next)
+		}
+		// --all follows every page: until none is left, a page brings no
+		// row more, or nothing says where the next one starts.
+		starts := page.Offset != "" || (page.Cursor != "" && string(cursor) != string(before))
+		if !own.all || !more || len(got) == 0 || !starts {
+			break
+		}
+	}
+
+	if !own.json && first.json {
+		if part == nil {
+			r.show.table(nil, rows, true)
+		} else {
+			r.show.rows = map[*capability.Output][]any{part: rows}
+			r.show.show(r.cmd.Output, first.value)
+		}
+		switch {
+		case page.Total != "" && total != nil:
+			outf("%d of %s", len(rows), word(total))
+		case more:
+			outf("more: --all lists them all")
+		}
+	}
+	if own.follow {
+		return r.follow(part, rows)
+	}
+	return exitcode.OK
+}

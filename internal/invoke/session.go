@@ -26,6 +26,10 @@ var (
 
 	// stdinIsTerminal: a person can answer a question, and type a secret.
 	stdinIsTerminal = func() bool { return term.Is(os.Stdin) }
+	// stdoutIsTerminal: an answer that is a file is not poured onto it.
+	stdoutIsTerminal = func() bool { return term.Is(os.Stdout) }
+	// stderrIsTerminal: how much of a file is written is said there.
+	stderrIsTerminal = func() bool { return term.Is(os.Stderr) }
 )
 
 // errInterrupted: Ctrl-C or SIGTERM ended the command.

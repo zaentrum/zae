@@ -767,30 +767,3 @@ func TestRC23AGraphQLOperation(t *testing.T) {
 		t.Errorf("a GraphQL error is the service's refusal, with its sentence: %d %q %q", code, out, errs)
 	}
 }
-
-// R.C23: what this zae does not run yet of version 2 — a list that is paged,
-// an answer that is a file, a stream to follow, a state to wait for — it
-// says so of, with exit 6, and runs none of it: a paged list as a plain call
-// would be cut where its service cuts it, and a file poured onto the
-// terminal. A command that only may be followed or waited for runs.
-func TestRC23ACommandBeyondWhatIsBuiltIsNotRunAsAPlainCall(t *testing.T) {
-	f := instanceOf(t, document(addon("sample",
-		`{"name": "paged", "summary": "", "method": "GET", "path": "/api/x", "page": {"size": "limit"}}`,
-		`{"name": "file", "summary": "", "method": "GET", "path": "/api/x", "output": {"file": true}}`,
-		`{"name": "stream", "summary": "", "method": "GET", "path": "/api/x", "output": {"follow": {"stream": "/api/events"}}}`,
-		`{"name": "waits", "summary": "", "method": "POST", "path": "/api/x", "wait": {"read": {"path": "/api/state"}}}`)))
-	f.fallback = func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `{"ok": true}`) }
-	for _, args := range [][]string{{"paged"}, {"paged", "--limit", "5"}, {"file"}, {"file", "--output", "x"}, {"stream", "--follow"}, {"waits", "--wait"}} {
-		code, out, errs := f.zae(t, "sample", args...)
-		want := "zae: this instance declares sample " + args[0] + " in a newer capability schema; update zae"
-		if code != exitcode.ContractMismatch || strings.TrimSpace(errs) != want || out != "" {
-			t.Errorf("zae sample %v: want exit 6 and %q, got %d %q %q", args, want, code, out, errs)
-		}
-	}
-	f.nothingSent(t)
-	for _, command := range []string{"stream", "waits"} {
-		if code, _, errs := f.zae(t, "sample", command); code != exitcode.OK {
-			t.Errorf("zae sample %s, without following or waiting, runs: %d %q", command, code, errs)
-		}
-	}
-}

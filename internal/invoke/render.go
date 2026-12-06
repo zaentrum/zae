@@ -33,6 +33,9 @@ type shower struct {
 	w io.Writer
 	// in are the command's inputs, which a sentence may name.
 	in *inputs
+	// rows are a table's rows where they are not the answer's own: a paged
+	// list's, which holds the rows of every page read.
+	rows map[*capability.Output][]any
 }
 
 // hasPart reports whether an output says anything about how to print.
@@ -88,7 +91,11 @@ func (s *shower) part(o *capability.Output, v any) {
 		tw.Flush()
 	}
 	if o.Items != nil || len(o.Columns) > 0 {
-		s.table(o, rowsOf(o, v), true)
+		rows, paged := s.rows[o]
+		if !paged {
+			rows = rowsOf(o, v)
+		}
+		s.table(o, rows, true)
 	}
 }
 

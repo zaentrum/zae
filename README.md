@@ -13,12 +13,12 @@ $ zae doctor --url https://media.example.org
   ✓ routes                       3 public paths answer
   ✓ oidc issuer                  …/auth/realms/zaentrum serves discovery (advertised by /api/config)
   ✓ image registry               ghcr.io/zaentrum/portal-api:latest pulls anonymously
-  ✓ capability discovery         1 service(s) declare capabilities (schema v1)
+  ✓ capability discovery         2 service(s) declare capabilities (schema v2)
 
 doctor: no failures
 
 $ zae discover --url https://media.example.org
-capability schema v1 · 1 service(s)
+capability schema v2 · 2 service(s)
 
 acquire (addon)
   zae acquire wanted             list requests and their state
@@ -72,8 +72,62 @@ The binary splits in two, and the split is the point:
   call zae then makes with your own token against the instance's own APIs.
 
 `zae discover --url …` prints what an instance declares, and
-`zae <service> <command> --url …` runs one (`--arg name=value` fills path
-placeholders, `--query k=v` adds parameters, `--data '{…}'` sends a body).
+`zae <service> <command…> --url …` runs one.
+
+## Commands the instance declares — `zae <service> <command…>`
+
+```sh
+zae portal people add mia --role admin --url https://media.example.org
+zae portal people add --help --url https://media.example.org
+```
+
+zae asks the instance for version 2 of the capability descriptor and runs
+what it declares; an instance that knows version 1 alone answers version 1,
+and its commands run as they always did. The contract — what a service
+declares, and what the portal leaves out — is
+[the CLI capability contract](https://github.com/zaentrum/zaentrum/blob/main/docs/extending/cli.md).
+
+- **Its name** is one to three words, matched against the service's commands,
+  the longest name first: `people add mia` runs `people add` with `mia` as its
+  first argument. `zae require portal.people.add` names it with dots.
+- **Its inputs** are flags named after them in kebab-case, `--display-name`,
+  and arguments. `--help` lists them with their lines. A command of version 1
+  takes `--arg name=value`, `--query name=value` and `--data '{…}'` instead.
+- **A command that changes something shows its plan and asks**: the instance,
+  what the command does, each input with its value, and the answer of its
+  plan; then `go on? [y/N]`, or the value that has to be typed. `--yes` goes
+  on without asking, and a script without a terminal needs it: exit `2`
+  before anything is sent.
+- **An answer** prints as the command's output says — a table, lines of a
+  label and its value, sentences; `--json` prints it as it came. A list is
+  paged: `--limit N` sets how many rows, `--all` follows every page.
+- **A file out** goes to `--output FILE`, written to `FILE.part` and renamed
+  once the answer ended whole; `--force` writes over a file that is there.
+  Into a folder, or on a terminal without `--output`, it takes the name the
+  answer gives — as a name only. Without `--output` and without a terminal it
+  goes to stdout. No answer is cut.
+- **A file in** is read from the path typed for it, or from stdin for `-`,
+  and named with its size before it is sent.
+- **A secret** never goes on the command line: `--password` alone asks for it
+  without echo, `--password-file FILE` and `--password-stdin` read it. It is
+  never printed.
+- **`--follow`** keeps a command's stream open until Ctrl-C; **`--wait`**
+  stays until what the command waits for holds, at most `--timeout`.
+
+What the document describes is a call zae makes with your bearer, so zae
+holds every command to the rules whoever wrote the document:
+
+- A call goes to the instance's own origin: a platform service's at the base
+  the document names for it, and only for a service it marks `platform`; an
+  addon's through the portal's app proxy, under its own key.
+- **No redirect is followed** — the call, the reads of its plan and its wait,
+  its stream, a file, a check. A 3xx is the service's refusal.
+- A command is not run, with nothing sent and no file read, where an addon
+  names a base, a path can leave its service, a file or a secret input has a
+  default, or two services share a name or a proxy key.
+- **Text, and nothing else**: a control character or a bidirectional
+  formatting character in a descriptor's words or in an answer is printed as
+  a space, and with `--json` as an escape.
 
 ## The platform checking itself — `zae doctor --sign-in`
 
@@ -679,12 +733,12 @@ last two demand opposite reactions. They are stable and part of the contract.
 | exit | meaning | a script should |
 |---|---|---|
 | `0` | ran | — |
-| `1` | ran; the instance returned an error (its message is on stderr) | handle it |
-| `2` | usage — malformed invocation, missing `--url`, a placeholder not supplied | fix the script |
+| `1` | ran; the instance returned an error (its message is on stderr) — or the question was answered no, or the command breaks a rule and was not run | handle it |
+| `2` | usage — malformed invocation, missing `--url`, a placeholder not supplied, a command that asks with no terminal and no `--yes` | fix the script |
 | `3` | **not offered** — discovery answered and this instance declares no such service or command | branch: the addon is absent or the command was renamed |
-| `4` | **undetermined** — discovery unreachable, or the instance predates it | retry / alert; **never** conclude the command is gone |
+| `4` | **undetermined** — discovery unreachable, or the instance predates it; a call not answered in time; a `--wait` whose time is up | retry / alert; **never** conclude the command is gone |
 | `5` | declared, but the instance refused (401/403) | authenticate — see below |
-| `6` | the instance speaks a newer capability schema than this binary | upgrade `zae` |
+| `6` | the instance speaks a newer capability schema than this binary, or declares this command in one | upgrade `zae` |
 
 Messages name the instance and say what *is* there:
 
@@ -714,6 +768,7 @@ still wins, for service accounts and CI.
 | `zae discover` | ✅ works — and reports honestly when an instance has no discovery endpoint yet |
 | Instance-side capability discovery (`/api/portal/cli/discovery`) | ✅ served by portal-api; acquire is the first service declaring itself (10 commands) |
 | Running discovered commands, with the exit-code contract and `zae require` | ✅ v0.2 |
+| Commands of version 2 of the descriptor: inputs, the plan and its question, tables and pages, files, secrets, `--follow`, `--wait` | 🔶 built against the contract; needs a portal-api that answers version 2, and a service that declares such commands |
 | `zae addon add/list/status/upgrade/remove` (charts installed by the operator) | 🔶 built against the addon chart API; needs an instance whose portal-api and operator ship it |
 | Addons added by their address: `zae addon add http://…`, `refresh`, and them in `list`/`status`/`remove` | ✅ `list` and `status` (by `GET /api/portal/addons/{key}`) run against a live instance; the writes are built against the portal's address-addon API (`POST`/`DELETE /api/portal/addons`) |
 | `zae platform status/controller/update/restart/scale` (the operator console) | 🔶 built against the portal's operator console; needs an operator-managed instance — an older portal-api works, with a weaker `--wait` that says so. `controller` shows what is in charge and names where it is updated; updating it is out of scope by design |

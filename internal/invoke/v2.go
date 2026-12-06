@@ -22,7 +22,8 @@ import (
 //     here, before a secret or a file is read;
 //  4. the inputs are read: the files and secrets the line names;
 //  5. the plan is read and shown, and the question asked;
-//  6. the call is made, and its answer shown as the command declares.
+//  6. the call is made, and its answer shown, paged, written, followed or
+//     waited for, as the command declares.
 func (r *run) version2() int {
 	own := &r.cl.own
 	if own.help {
@@ -31,9 +32,6 @@ func (r *run) version2() int {
 	}
 	if rule := r.svc.CommandRules(r.cmd); rule != nil {
 		return refuse(rule)
-	}
-	if r.beyond() {
-		return refuse(&capability.RuleError{Rule: capability.NewerSchema, Service: r.svc.Service, Command: r.cmd.Name})
 	}
 	if err := r.ownFlagsFit(); err != nil {
 		return fail(err)
@@ -56,6 +54,15 @@ func (r *run) version2() int {
 	r.c = newCaller(targetOf(r.base, r.doc, r.svc), r.cmd)
 	r.show = &shower{w: stdout, in: in}
 
+	// A file that is there already is written over only with --force: said
+	// before anything is sent, where the line names the file.
+	var dest *destination
+	if r.cmd.Output != nil && r.cmd.Output.File {
+		if dest, err = r.destination(); err != nil {
+			return fail(err)
+		}
+	}
+
 	if r.cmd.Confirm != nil {
 		if code, goOn := r.confirm(asks); !goOn {
 			return code
@@ -68,6 +75,12 @@ func (r *run) version2() int {
 		}
 	}
 
+	switch {
+	case dest != nil:
+		return r.download(dest)
+	case r.cmd.Page != nil:
+		return r.list()
+	}
 	cl, err := build(r.cmd, r.spec(), in, nil, r.plan)
 	if err != nil {
 		return r.failed(err, nil)
@@ -76,28 +89,15 @@ func (r *run) version2() int {
 	if err != nil {
 		return r.failed(err, cl)
 	}
-	r.print(r.cmd.Output, ans)
-	return exitcode.OK
-}
-
-// beyond reports a command that needs more of version 2 than is built yet:
-// a list that is paged, an answer that is a file, a stream to follow, a state
-// to wait for. Run as a plain call, a paged list would be cut where its
-// service cuts it and a file poured onto the terminal, so zae says the
-// command is declared in more of the schema than it knows, and runs none of
-// it. A command that only may be followed or waited for runs, without that.
-func (r *run) beyond() bool {
-	c, own := r.cmd, &r.cl.own
-	return c.Page != nil || (c.Output != nil && c.Output.File) ||
-		(own.follow && c.Output != nil && c.Output.Follow != nil) || (own.wait && c.Wait != nil)
-}
-
-// help prints what a command is and does, in its descriptor's own words.
-func (r *run) help() {
-	outf("zae %s --url … [arguments] [flags]", r.name())
-	if s := strings.TrimSpace(r.cmd.Summary); s != "" {
-		outf("  %s", s)
+	if own.wait {
+		return r.waitFor(ans)
 	}
+	r.print(r.cmd.Output, ans)
+	if own.follow {
+		part := pagedPart(r.cmd.Output)
+		return r.follow(part, rowsOf(part, ans.value))
+	}
+	return exitcode.OK
 }
 
 // spec is the command's own call, as it is declared.
@@ -137,6 +137,8 @@ func (r *run) ownFlagsFit() error {
 		return usagef("--timeout says how long --wait waits, and goes with it")
 	case own.follow && own.wait:
 		return usagef("--follow and --wait are two ways to stay: give one of them")
+	case own.wait && cmd.Page != nil:
+		return usagef("%s is a paged list, and has nothing to wait for", r.name())
 	}
 	return nil
 }

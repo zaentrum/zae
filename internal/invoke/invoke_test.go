@@ -50,6 +50,8 @@ func TestMain(m *testing.M) {
 	os.Unsetenv(instance.TokenEnv)
 	// No terminal, unless a test puts a person at one.
 	stdinIsTerminal = func() bool { return false }
+	stdoutIsTerminal = func() bool { return false }
+	stderrIsTerminal = func() bool { return false }
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
