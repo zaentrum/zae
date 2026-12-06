@@ -419,14 +419,19 @@ func wholePlaceholder(s string) bool {
 // Reads reports whether the command's own call is a read: a GET, or a
 // GraphQL query, and no question before it. Only such a call is made again —
 // at each event of a stream that is followed, for each page of a list.
+//
+// Where its body is a GraphQL operation, the operation says which it is,
+// whatever the method: a GET that carries a mutation is no read, as a server
+// that takes the operation takes it by any method. A command that names no
+// method is a GET, as it is called as one.
 func (c *Command) Reads() bool {
 	if c.Confirm != nil {
 		return false
 	}
-	if _, query := GraphQLBody(c.Body); query {
-		return true
+	if operation, query := GraphQLBody(c.Body); operation {
+		return query
 	}
-	return strings.EqualFold(c.Method, "GET")
+	return c.Method == "" || strings.EqualFold(c.Method, "GET")
 }
 
 // GraphQLQuery reports whether a GraphQL document is one query and nothing

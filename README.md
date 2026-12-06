@@ -100,7 +100,8 @@ declares, and what the portal leaves out — is
   before anything is sent.
 - **An answer** prints as the command's output says — a table, lines of a
   label and its value, sentences; `--json` prints it as it came. A list is
-  paged: `--limit N` sets how many rows, `--all` follows every page.
+  paged: `--limit N` sets how many rows, `--all` follows every page. On a
+  command that is no read, `--all` is a usage error, exit `2`.
 - **A file out** goes to `--output FILE`, written beside it to a name of its
   own that ends `.part` and renamed once the answer ended whole; `--force`
   writes over a file that is there. Into a folder, or on a terminal without
@@ -115,11 +116,13 @@ declares, and what the portal leaves out — is
   and named with its size before it is sent.
 - **A secret** never goes on the command line: `--password` alone asks for it
   without echo, `--password-file FILE` and `--password-stdin` read it. It is
-  never printed.
+  never printed. Whatever follows `--password` or `--password-stdin` that is
+  no flag of the command — a word, a `--`, a flag it does not have — is a
+  usage error, exit `2`, and is not repeated.
 - **`--follow`** keeps a command's stream open until Ctrl-C; **`--wait`**
   stays until what the command waits for holds, at most `--timeout`. A stream
-  that breaks is opened again; one that ends at once, before an event, five
-  times in a row is not: exit `1`.
+  that breaks is opened again. Where it ends at once — within 5 seconds,
+  before an event — five times in a row, zae gives up, with exit `1`.
 
 What the document describes is a call zae makes with your bearer, so zae
 holds every command to the rules whoever wrote the document:
@@ -139,7 +142,9 @@ holds every command to the rules whoever wrote the document:
 - **Only a read is made again.** A wait reads, and so does a plan: a GET, or
   a GraphQL query. A command that declares a stream to follow is itself a
   read with no question before it, or it is not run; and `--all` is taken
-  only for a list whose call is one.
+  only for a list whose call is one, and is a usage error, exit `2`, for
+  another. A GraphQL operation is a read where it is a query, whatever
+  method carries it.
 - **Text, and nothing else**: a control character or a bidirectional
   formatting character in a descriptor's words or in an answer is printed as
   a space, and with `--json` as an escape.

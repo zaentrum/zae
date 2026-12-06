@@ -434,14 +434,17 @@ func (f *fake) count(method, path string) int {
 func TestRC23ACommandThatIsFollowedAndChangesSomethingIsNotRun(t *testing.T) {
 	const follow = `"output": {"follow": {"stream": "/events", "key": "id"}}`
 	for name, command := range map[string]string{
-		"a POST that asks first":          `"method": "POST", "path": "/go", "confirm": {}, ` + follow,
-		"a POST":                          `"method": "POST", "path": "/go", ` + follow,
-		"a DELETE":                        `"method": "DELETE", "path": "/go", ` + follow,
-		"a GET that asks first":           `"method": "GET", "path": "/go", "confirm": {}, ` + follow,
-		"a GraphQL mutation":              `"method": "POST", "path": "/query", "body": {"query": "mutation { go { id } }", "result": "go"}, ` + follow,
-		"a query that asks first":         `"method": "POST", "path": "/query", "body": {"query": "{ steps { id } }", "result": "steps"}, "confirm": {}, ` + follow,
-		"a query beside a mutation":       `"method": "POST", "path": "/query", "body": {"query": "{ steps { id } } mutation { go { id } }", "result": "steps"}, ` + follow,
-		"a POST whose stream has no key":  `"method": "POST", "path": "/go", "output": {"follow": {"stream": "/events"}}`,
+		"a POST that asks first":         `"method": "POST", "path": "/go", "confirm": {}, ` + follow,
+		"a POST":                         `"method": "POST", "path": "/go", ` + follow,
+		"a DELETE":                       `"method": "DELETE", "path": "/go", ` + follow,
+		"a GET that asks first":          `"method": "GET", "path": "/go", "confirm": {}, ` + follow,
+		"a GraphQL mutation":             `"method": "POST", "path": "/query", "body": {"query": "mutation { go { id } }", "result": "go"}, ` + follow,
+		"a query that asks first":        `"method": "POST", "path": "/query", "body": {"query": "{ steps { id } }", "result": "steps"}, "confirm": {}, ` + follow,
+		"a query beside a mutation":      `"method": "POST", "path": "/query", "body": {"query": "{ steps { id } } mutation { go { id } }", "result": "steps"}, ` + follow,
+		"a POST whose stream has no key": `"method": "POST", "path": "/go", "output": {"follow": {"stream": "/events"}}`,
+		// A GraphQL operation is what it says it is, whatever the method.
+		"a GET that carries a mutation":   `"method": "GET", "path": "/query", "body": {"query": "mutation { go { id } }", "result": "go"}, ` + follow,
+		"a mutation without a method":     `"path": "/query", "body": {"query": "mutation { go { id } }", "result": "go"}, ` + follow,
 		"a POST that asks, without a key": `"method": "POST", "path": "/go", "confirm": {}, "output": {"follow": {"stream": "/events"}}`,
 	} {
 		for _, args := range [][]string{{"go", "--follow", "--yes"}, {"go", "--yes"}, {"go", "--follow"}, {"go"}} {
@@ -475,6 +478,10 @@ func TestRC23OnlyAReadIsMadeAgain(t *testing.T) {
 	   "page": {"size": "limit", "offset": "offset", "total": "total", "default": 2}, "output": {"items": "items"}},
 	  {"name": "titles", "summary": "", "method": "POST", "path": "/query", "params": [{"name": "first", "in": "body", "type": "int"}, {"name": "after", "in": "body"}],
 	   "body": {"query": "mutation Sweep($first: Int, $after: String) { sweep(first: $first, after: $after) { items { title } next } }",
+	            "variables": {"first": "{first}", "after": "{after}"}, "result": "sweep"},
+	   "page": {"size": "first", "cursor": "after", "next": "next", "default": 2}, "output": {"items": "items"}},
+	  {"name": "clear", "summary": "", "method": "GET", "path": "/clear", "params": [{"name": "first", "in": "body", "type": "int"}, {"name": "after", "in": "body"}],
+	   "body": {"query": "mutation Clear($first: Int, $after: String) { sweep(first: $first, after: $after) { items { title } next } }",
 	            "variables": {"first": "{first}", "after": "{after}"}, "result": "sweep"},
 	   "page": {"size": "first", "cursor": "after", "next": "next", "default": 2}, "output": {"items": "items"}}`)))
 	var mu sync.Mutex
@@ -510,20 +517,24 @@ func TestRC23OnlyAReadIsMadeAgain(t *testing.T) {
 	}
 
 	// A list whose call is no read takes no --all, by its method or by what
-	// its GraphQL document is; without --all its one call is made.
-	for command, path := range map[string]string{"sweep": "/api/portal/sweep", "titles": "/api/portal/query"} {
-		f.on("POST "+path, func(w http.ResponseWriter, r *http.Request) {
+	// its GraphQL document is — a mutation sent by GET is one all the same;
+	// without --all its one call is made.
+	for command, call := range map[string][2]string{
+		"sweep": {"POST", "/api/portal/sweep"}, "titles": {"POST", "/api/portal/query"}, "clear": {"GET", "/api/portal/clear"},
+	} {
+		method, path := call[0], call[1]
+		f.on(method+" "+path, func(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, `{"items": [{"title": "one"}, {"title": "two"}], "total": 9, "next": "c1", "data": {"sweep": {"items": [{"title": "one"}], "next": "c1"}}}`)
 		})
 		code, out, errs := f.zae(t, "portal", command, "--all")
 		if code != exitcode.Usage || out != "" || !strings.Contains(errs, "portal "+command+" is a list whose call is no read") || !strings.Contains(errs, "it takes no --all") {
 			t.Errorf("%s --all: want exit 2 and the line for it, got %d %q %q", command, code, out, errs)
 		}
-		if n := f.count("POST", path); n != 0 {
+		if n := f.count(method, path); n != 0 {
 			t.Errorf("%s --all: nothing is sent, and %d calls were", command, n)
 		}
-		if code, _, errs := f.zae(t, "portal", command); code != exitcode.OK || f.count("POST", path) != 1 {
-			t.Errorf("%s without --all makes its one call: %d %q, %d calls", command, code, errs, f.count("POST", path))
+		if code, _, errs := f.zae(t, "portal", command); code != exitcode.OK || f.count(method, path) != 1 {
+			t.Errorf("%s without --all makes its one call: %d %q, %d calls", command, code, errs, f.count(method, path))
 		}
 		// And --help lists --limit for it, and no --all.
 		if _, out, _ := f.zae(t, "portal", command, "--help"); !strings.Contains(out, "--limit N") || strings.Contains(out, "--all") {
