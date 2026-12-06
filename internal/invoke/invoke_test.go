@@ -48,6 +48,8 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("XDG_CONFIG_HOME", dir)
 	os.Unsetenv(instance.TokenEnv)
+	// No terminal, unless a test puts a person at one.
+	stdinIsTerminal = func() bool { return false }
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)
@@ -67,7 +69,7 @@ func TestRunsAndPrintsBody(t *testing.T) {
 		"/api/things": func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, `[{"id":1}]`) },
 	})
 	defer srv.Close()
-	code, out, _ := capture(t, func() int { return Run("sample", "list", []string{"--url", srv.URL}) })
+	code, out, _ := capture(t, func() int { return Run("sample", []string{"list", "--url", srv.URL}) })
 	if code != exitcode.OK || strings.TrimSpace(out) != `[{"id":1}]` {
 		t.Fatalf("want 0 + body, got %d %q", code, out)
 	}
@@ -80,7 +82,7 @@ func TestPlaceholderAndQuery(t *testing.T) {
 	})
 	defer srv.Close()
 	code, _, _ := capture(t, func() int {
-		return Run("sample", "get", []string{"--url", srv.URL, "--arg", "id=a b", "--query", "expand=yes"})
+		return Run("sample", []string{"get", "--url", srv.URL, "--arg", "id=a b", "--query", "expand=yes"})
 	})
 	if code != exitcode.OK || !strings.Contains(seen, "/api/things/a%20b?expand=yes") {
 		t.Fatalf("placeholder/query not rendered: code=%d url=%q", code, seen)
@@ -101,7 +103,7 @@ func TestUsageErrors(t *testing.T) {
 		if name == "missing placeholder" {
 			cmd = "get"
 		}
-		code, _, errs := capture(t, func() int { return Run("sample", cmd, args) })
+		code, _, errs := capture(t, func() int { return Run("sample", append([]string{cmd}, args...)) })
 		if code != exitcode.Usage || !strings.Contains(errs, "usage") {
 			t.Errorf("%s: want exit 2 with a usage message, got %d %q", name, code, errs)
 		}
@@ -113,11 +115,11 @@ func TestNotOfferedIsDefinitiveAndInformative(t *testing.T) {
 	srv := fakeInstance(t, 200, 1, nil)
 	defer srv.Close()
 
-	code, _, errs := capture(t, func() int { return Run("nosuch", "list", []string{"--url", srv.URL}) })
+	code, _, errs := capture(t, func() int { return Run("nosuch", []string{"list", "--url", srv.URL}) })
 	if code != exitcode.NotOffered || !strings.Contains(errs, `declares no service "nosuch"`) || !strings.Contains(errs, "sample") {
 		t.Fatalf("absent service: want 3 naming what IS declared, got %d %q", code, errs)
 	}
-	code, _, errs = capture(t, func() int { return Run("sample", "lst", []string{"--url", srv.URL}) })
+	code, _, errs = capture(t, func() int { return Run("sample", []string{"lst", "--url", srv.URL}) })
 	if code != exitcode.NotOffered || !strings.Contains(errs, `declares no command "lst"`) || !strings.Contains(errs, "list, get, create") {
 		t.Fatalf("absent command: want 3 listing the declared commands, got %d %q", code, errs)
 	}
@@ -129,23 +131,23 @@ func TestNotOfferedIsDefinitiveAndInformative(t *testing.T) {
 // Could-not-find-out is exit 4 and must SAY it is not concluding removal.
 func TestUndeterminedNeverReadsAsRemoved(t *testing.T) {
 	// unreachable
-	code, _, errs := capture(t, func() int { return Run("sample", "list", []string{"--url", "http://127.0.0.1:1"}) })
+	code, _, errs := capture(t, func() int { return Run("sample", []string{"list", "--url", "http://127.0.0.1:1"}) })
 	if code != exitcode.Undetermined || !strings.Contains(errs, "not concluding") {
 		t.Fatalf("unreachable: want 4 + 'not concluding', got %d %q", code, errs)
 	}
 	// instance predates discovery
 	srv := fakeInstance(t, 404, 1, nil)
 	defer srv.Close()
-	code, _, errs = capture(t, func() int { return Run("sample", "list", []string{"--url", srv.URL}) })
+	code, _, errs = capture(t, func() int { return Run("sample", []string{"list", "--url", srv.URL}) })
 	if code != exitcode.Undetermined || !strings.Contains(errs, "does not implement") {
 		t.Fatalf("no discovery: want 4, got %d %q", code, errs)
 	}
 }
 
 func TestSchemaMismatchIsExit6(t *testing.T) {
-	srv := fakeInstance(t, 200, 2, nil)
+	srv := fakeInstance(t, 200, capability.SchemaVersion+1, nil)
 	defer srv.Close()
-	code, _, errs := capture(t, func() int { return Run("sample", "list", []string{"--url", srv.URL}) })
+	code, _, errs := capture(t, func() int { return Run("sample", []string{"list", "--url", srv.URL}) })
 	if code != exitcode.ContractMismatch || !strings.Contains(errs, "upgrade zae") {
 		t.Fatalf("want 6 + upgrade hint, got %d %q", code, errs)
 	}
@@ -156,7 +158,7 @@ func TestForbiddenIsExit5(t *testing.T) {
 		"/api/things": func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(401) },
 	})
 	defer srv.Close()
-	code, _, errs := capture(t, func() int { return Run("sample", "list", []string{"--url", srv.URL}) })
+	code, _, errs := capture(t, func() int { return Run("sample", []string{"list", "--url", srv.URL}) })
 	if code != exitcode.Forbidden || !strings.Contains(errs, instance.TokenEnv) {
 		t.Fatalf("want 5 mentioning the token env, got %d %q", code, errs)
 	}
@@ -167,7 +169,7 @@ func TestServerErrorIsExit1(t *testing.T) {
 		"/api/things": func(w http.ResponseWriter, r *http.Request) { http.Error(w, "boom", 500) },
 	})
 	defer srv.Close()
-	code, _, errs := capture(t, func() int { return Run("sample", "list", []string{"--url", srv.URL}) })
+	code, _, errs := capture(t, func() int { return Run("sample", []string{"list", "--url", srv.URL}) })
 	if code != exitcode.Failed || !strings.Contains(errs, "boom") {
 		t.Fatalf("want 1 with the server's message, got %d %q", code, errs)
 	}
@@ -189,7 +191,7 @@ func TestExec404ReclassifiesWhenSurfaceChanged(t *testing.T) {
 	mux.HandleFunc(proxyPrefix+"sample/api/things", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(404) })
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
-	code, _, errs := capture(t, func() int { return Run("sample", "list", []string{"--url", srv.URL}) })
+	code, _, errs := capture(t, func() int { return Run("sample", []string{"list", "--url", srv.URL}) })
 	if code != exitcode.NotOffered || !strings.Contains(errs, "no longer declares") {
 		t.Fatalf("want 3 'no longer declares', got %d %q", code, errs)
 	}

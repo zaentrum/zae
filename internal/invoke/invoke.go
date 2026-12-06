@@ -1,206 +1,360 @@
-// Package invoke runs commands the INSTANCE declared: `zae <service> <command>`.
+// Package invoke runs commands the INSTANCE declared: `zae <service> <words…>`.
 //
-// Nothing here knows any service. It resolves the pair against the instance's
-// discovery document, renders the declared HTTP call, makes it with the
-// caller's own credentials against the instance's own origin, and maps every
-// way that can go wrong onto the exit-code contract in package exitcode —
-// most importantly keeping "definitively not offered" (3) apart from "could
-// not find out" (4), because a script must react to those in opposite ways.
+// Nothing here knows any service. It resolves the service and the words
+// against the instance's discovery document, renders the declared HTTP call,
+// makes it with the caller's own credentials against the instance's own
+// origin, and maps every way that can go wrong onto the exit-code contract in
+// package exitcode — most importantly keeping "definitively not offered" (3)
+// apart from "could not find out" (4), because a script must react to those
+// in opposite ways.
+//
+// A command of version 1 of the descriptor is one call through the portal's
+// app proxy, with --arg, --query and --data, as it always was. A command of
+// version 2 declares its inputs, what it asks before it changes something,
+// how its answer is shown and paged, files in and out, secrets, a stream to
+// follow and a state to wait for (v2.go and the files beside it).
+//
+// What the document describes is a call zae makes with the admin's bearer.
+// So whatever a descriptor says, three things hold for every command of
+// either version: a call goes to the instance's own origin and to the
+// service it is declared for; no redirect is followed; and what zae prints
+// of a descriptor or an answer is text, and nothing a terminal acts on.
 package invoke
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"flag"
-	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"regexp"
 	"strings"
-	"time"
 
 	"github.com/zaentrum/zae/internal/capability"
 	"github.com/zaentrum/zae/internal/exitcode"
 	"github.com/zaentrum/zae/internal/instance"
 )
 
-// proxyPrefix is how a service's paths are reached from OUTSIDE the cluster:
-// the portal's app proxy forwards /api/portal/apps/<key>/<path> to the
-// registered app. Descriptor paths are service-relative by contract; the key
-// defaults to the service name (a descriptor may override it with proxyKey).
-const proxyPrefix = "/api/portal/apps/"
-
-var placeholderRe = regexp.MustCompile(`\{([A-Za-z0-9_]+)\}`)
-
-// multiFlag collects a repeatable --k=v flag.
-type multiFlag []string
-
-func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
-func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
-
-// stderr is a variable so tests can capture messages.
-var stderr io.Writer = os.Stderr
-var stdout io.Writer = os.Stdout
-
-func errf(format string, a ...any) { fmt.Fprintf(stderr, "zae: "+format+"\n", a...) }
-
-// Run executes `zae <service> <command> [flags]`.
-func Run(service, command string, args []string) int {
-	fs := flag.NewFlagSet(service+" "+command, flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	rawURL := fs.String("url", "", "public URL of the instance (required)")
-	data := fs.String("data", "", "JSON request body (POST/PUT/PATCH)")
-	var params, queries multiFlag
-	fs.Var(&params, "arg", "path placeholder value, name=value (repeatable)")
-	fs.Var(&queries, "query", "query parameter, name=value (repeatable)")
-	if err := fs.Parse(args); err != nil {
-		return exitcode.Usage
-	}
-	if *rawURL == "" {
+// Run executes `zae <service> <words…> [arguments] [flags]`: args is
+// everything after the service.
+func Run(service string, args []string) int {
+	rawURL := findURL(args)
+	if rawURL == "" {
 		errf("usage: --url is required (the instance whose commands you are running)")
 		return exitcode.Usage
 	}
-	base := strings.TrimRight(*rawURL, "/")
+	base, err := instance.Base(rawURL)
+	if err != nil {
+		errf("usage: %v", err)
+		return exitcode.Usage
+	}
 
 	doc, code := discover(base)
 	if code != exitcode.OK {
 		return code
 	}
-	lk := doc.Find(service, command)
-	if code := notOffered(lk, doc, base, service, command); code != exitcode.OK {
-		return code
-	}
-	cmd := lk.Command
+	svc := doc.Service(service)
 
-	// Render the declared call. Every {placeholder} must be supplied; guessing
-	// a path parameter would mean running a command the script did not name.
-	path, missing := fillPath(cmd.Path, params)
-	if len(missing) > 0 {
-		errf("usage: %s %s needs --arg for: %s", service, command, strings.Join(missing, ", "))
-		return exitcode.Usage
-	}
-	method := strings.ToUpper(cmd.Method)
-	if *data != "" && (method == http.MethodGet || method == http.MethodHead) {
-		errf("usage: %s %s is a %s and takes no --data", service, command, method)
-		return exitcode.Usage
-	}
-	target, err := url.Parse(base + proxyPrefix + proxyKey(lk.Service) + path)
+	// The line is read by the command it names, so the command is found
+	// while the line is read: among the service's commands, the longest name
+	// first.
+	var words []string
+	cl, cmd, err := parseLine(args, func(w []string) (*capability.Command, int) {
+		words = w
+		if svc == nil {
+			return nil, 0
+		}
+		lk := doc.Find(service, w...)
+		// A command the document leaves out for a newer schema is the one
+		// meant where its name is the longer one: `people merge` is not
+		// `people` with merge as its argument.
+		if name, newer := doc.NeedsNewer(service, w...); newer && strings.Count(name, " ")+1 > lk.Words {
+			return nil, 0
+		}
+		return lk.Command, lk.Words
+	})
 	if err != nil {
-		errf("usage: declared path %q is not a valid URL: %v", cmd.Path, err)
+		return fail(err)
+	}
+
+	if len(words) == 0 {
+		errf("usage: zae %s <command> --url %s — 'zae discover --url %s' lists what this instance declares", service, base, base)
 		return exitcode.Usage
 	}
-	if len(queries) > 0 {
-		q := target.Query()
-		for _, kv := range queries {
+	if svc == nil || cmd == nil {
+		return notOffered(doc, base, service, words)
+	}
+	// The rules that are the service's: whose descriptor it is.
+	if rule := doc.ServiceRules(svc); rule != nil {
+		return refuse(rule)
+	}
+
+	s := newSession()
+	defer s.close()
+	r := &run{s: s, base: base, doc: doc, svc: svc, cmd: cmd, cl: cl, words: words}
+	if svc.CapabilityVersion < 2 {
+		return r.version1()
+	}
+	return r.version2()
+}
+
+// refuse says which rule a service or a command breaks, and ends with the
+// rule's exit code: not offered where the document holds a name twice or a
+// name zae keeps, a newer schema where zae cannot read the declaration, and
+// 1 for everything else. Nothing was sent.
+func refuse(rule *capability.RuleError) int {
+	errf("%s", rule.Error())
+	switch rule.Rule {
+	case capability.NameTwice, capability.KeptName:
+		return exitcode.NotOffered
+	case capability.NewerSchema:
+		return exitcode.ContractMismatch
+	}
+	return exitcode.Failed
+}
+
+// fail says why a line could not be run, where the reason is the line's own.
+func fail(err error) int {
+	var usage *usageError
+	var end *ended
+	switch {
+	case errors.As(err, &usage):
+		errf("usage: %s", usage.msg)
+		return exitcode.Usage
+	case errors.As(err, &end):
+		errf("%s", end.line)
+		return end.code
+	}
+	errf("%v", err)
+	return exitcode.Failed
+}
+
+// run is one command being run.
+type run struct {
+	s     *session
+	base  string
+	doc   *capability.Document
+	svc   *capability.Descriptor
+	cmd   *capability.Command
+	cl    *commandLine
+	words []string
+
+	// For a command of version 2.
+	in   *inputs
+	c    *caller
+	show *shower
+	// plan is the plan's answer, which a body may send back.
+	plan any
+}
+
+// name is the command as a line of zae's names it.
+func (r *run) name() string { return r.svc.Service + " " + r.cmd.Name }
+
+// version1 runs a command of version 1: one call through the app proxy, as
+// it always ran. Every {placeholder} of its path must be supplied with --arg;
+// guessing one would mean running a command the script did not name.
+func (r *run) version1() int {
+	own := &r.cl.own
+	for _, flag := range []string{"yes", "limit", "all", "output", "force", "follow", "wait", "timeout"} {
+		if own.given[flag] {
+			errf("usage: %s is declared in version 1 of the descriptor, which has no --%s: it takes --arg, --query and --data", r.name(), flag)
+			return exitcode.Usage
+		}
+	}
+	if len(r.cl.args) > 0 {
+		errf("usage: %s takes no arguments: a value for its path is given with --arg name=value", r.name())
+		return exitcode.Usage
+	}
+	if own.help {
+		outf("zae %s --url … [--arg name=value] [--query name=value] [--data JSON]", r.name())
+		if r.cmd.Summary != "" {
+			outf("  %s", r.cmd.Summary)
+		}
+		return exitcode.OK
+	}
+	if rule := r.svc.CommandRules(r.cmd); rule != nil {
+		return refuse(rule)
+	}
+
+	path, missing, empty := fillPath(r.cmd.Path, own.arg)
+	switch {
+	case len(missing) > 0:
+		errf("usage: %s needs --arg for: %s", r.name(), strings.Join(missing, ", "))
+		return exitcode.Usage
+	case empty != "":
+		errf("usage: %s cannot be empty, . or ..", empty)
+		return exitcode.Usage
+	}
+	method := strings.ToUpper(r.cmd.Method)
+	if own.given["data"] && own.data != "" && (method == http.MethodGet || method == http.MethodHead) {
+		errf("usage: %s is a %s and takes no --data", r.name(), method)
+		return exitcode.Usage
+	}
+	if len(own.query) > 0 {
+		q := url.Values{}
+		for _, kv := range own.query {
 			k, v, _ := strings.Cut(kv, "=")
 			q.Add(k, v)
 		}
-		target.RawQuery = q.Encode()
+		sep := "?"
+		if strings.Contains(path, "?") {
+			sep = "&"
+		}
+		path += sep + q.Encode()
 	}
+	cl := &call{method: method, path: path}
+	if own.data != "" {
+		cl.body, cl.ctype = []byte(own.data), "application/json"
+	}
+	r.c = newCaller(targetOf(r.base, r.doc, r.svc), r.cmd)
+	ans, err := r.c.send(r.s.ctx, cl)
+	if err != nil {
+		return r.failed(err, cl)
+	}
+	printAsItCame(stdout, ans.raw)
+	return exitcode.OK
+}
 
-	var body io.Reader
-	if *data != "" {
-		body = bytes.NewBufferString(*data)
-	}
-	ctx := context.Background()
-	req, _ := http.NewRequestWithContext(ctx, method, target.String(), body)
-	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if err := instance.Authorize(ctx, req, base); err != nil {
+// failed says how a call went wrong, and ends with the contract's code for
+// it. A line never holds a secret input's value: what a service says back is
+// its own to word, and may repeat what it was sent.
+func (r *run) failed(err error, cl *call) int {
+	var (
+		forbidden *errForbidden
+		refused   *errRefused
+		noAnswer  *errNoAnswer
+		noSession *errNoSession
+		usage     *usageError
+		end       *ended
+	)
+	switch {
+	case errors.Is(err, errInterrupted) || r.s.interrupted():
+		return r.s.exitCode()
+	case errors.As(err, &usage), errors.As(err, &end):
+		return fail(err)
+	case errors.Is(err, errRedirect):
+		// No answer of a service sends a call, its method, its body or the
+		// admin's bearer to another route of the instance or to another
+		// host, the admin's own machine included.
+		errf("%s was answered with a redirect, which zae doesn't follow; nothing further was sent", r.name())
+		return exitcode.Failed
+	case errors.As(err, &noSession):
 		// zae has credentials for this instance and could not make them
 		// usable. That is an authentication failure, exit 5 — the command
 		// itself was never in doubt.
-		errf("forbidden: %s %s: %v", service, command, err)
+		errf("forbidden: %s: %v", r.name(), noSession.err)
 		return exitcode.Forbidden
-	}
-
-	resp, err := (&http.Client{Timeout: 60 * time.Second}).Do(req)
-	if err != nil {
-		errf("undetermined: %s %s could not be executed against %s: %v — not concluding anything about the command", service, command, base, err)
-		return exitcode.Undetermined
-	}
-	defer resp.Body.Close()
-	out, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-
-	switch {
-	case resp.StatusCode >= 200 && resp.StatusCode < 300:
-		fmt.Fprint(stdout, string(out))
-		if len(out) > 0 && out[len(out)-1] != '\n' {
-			fmt.Fprintln(stdout)
-		}
-		return exitcode.OK
-	case resp.StatusCode == 401 || resp.StatusCode == 403:
+	case errors.As(err, &forbidden):
 		need := ""
-		if cmd.Role != "" {
-			need = fmt.Sprintf("the command declares role %q", cmd.Role)
+		if r.cmd.Role != "" && r.cmd.Role != "none" {
+			need = "the command declares role \"" + clean(r.cmd.Role) + "\""
 		}
-		errf("forbidden: %s %s is declared by %s but the instance answered %d — %s", service, command, base, resp.StatusCode, instance.ForbiddenHint(base, need))
+		errf("forbidden: %s is declared by %s but the instance answered %d — %s", r.name(), r.base, forbidden.status, instance.ForbiddenHint(r.base, need))
 		return exitcode.Forbidden
-	case resp.StatusCode == 404:
+	case errors.Is(err, errNotFound):
 		// The instance's surface may have changed since discovery. Ask again
 		// ONCE and reclassify: gone is exit 3; still declared but 404 is a real
 		// server-side failure, exit 1. Never let a stale view read as an
 		// inexplicable error.
-		fresh, fcode := discover(base)
-		if fcode == exitcode.OK {
-			if again := fresh.Find(service, command); again.Command == nil {
-				errf("not offered: %s no longer declares %s %s (it did when this run started; the instance's surface changed)", base, service, command)
+		if fresh, code := discover(r.base); code == exitcode.OK {
+			if again := fresh.Find(r.svc.Service, r.words...); again.Command == nil || again.Command.Name != r.cmd.Name {
+				errf("not offered: %s no longer declares %s (it did when this run started; the instance's surface changed)", r.base, r.name())
 				return exitcode.NotOffered
 			}
 		}
-		errf("failed: %s %s is declared but %s answered 404 at %s — the service's proxy key may differ from its name", service, command, base, target.Path)
+		at := ""
+		if cl != nil {
+			if u, err := r.c.t.url(cl.path); err == nil {
+				at = " at " + r.redact(u.Path)
+			}
+		}
+		errf("failed: %s is declared but %s answered 404%s", r.name(), r.base, at)
 		return exitcode.Failed
-	default:
-		errf("failed: %s %s: HTTP %d from %s: %s", service, command, resp.StatusCode, base, excerpt(out))
+	case errors.As(err, &refused):
+		errf("failed: %s: %s", r.name(), r.redact(refused.Error()))
 		return exitcode.Failed
+	case errors.As(err, &noAnswer):
+		errf("undetermined: %s could not be executed against %s: %s — not concluding anything about the command", r.name(), r.base, r.redact(noAnswer.Error()))
+		return exitcode.Undetermined
 	}
+	errf("failed: %s: %s", r.name(), r.redact(err.Error()))
+	return exitcode.Failed
+}
+
+// redact takes every secret input's value out of a text zae is about to
+// write.
+func (r *run) redact(text string) string {
+	if r.in == nil {
+		return text
+	}
+	for _, secret := range r.in.secrets() {
+		text = strings.ReplaceAll(text, secret, "set")
+		text = strings.ReplaceAll(text, url.PathEscape(secret), "set")
+		text = strings.ReplaceAll(text, url.QueryEscape(secret), "set")
+	}
+	return text
 }
 
 // Require answers `zae require <service>[.<command>] --url U` with an exit
 // code and nothing on stdout, so a script can assert its prerequisites before
-// doing work rather than failing halfway through.
+// doing work rather than failing halfway through. A command is named with
+// dots between its words, the first word the service: portal.people.add.
 func Require(args []string) int {
-	// The natural spelling is `zae require acquire.wanted --url …` — spec first.
-	// Go's flag package stops at the first positional, so split the spec out
-	// before parsing flags rather than forcing scripts into flag-first order.
-	spec, flagArgs := "", make([]string, 0, len(args))
-	for _, a := range args {
-		if spec == "" && !strings.HasPrefix(a, "-") {
-			spec = a
-			continue
+	// The natural spelling is `zae require acquire.wanted --url …` — spec
+	// first — so the spec is whatever is no flag, wherever it stands.
+	spec, rawURL := "", ""
+	for i := 0; i < len(args); i++ {
+		name, value, has := cutFlag(args[i])
+		switch {
+		case name == "" && spec == "":
+			spec = args[i]
+		case name == "url" && has:
+			rawURL = value
+		case name == "url" && i+1 < len(args):
+			i++
+			rawURL = args[i]
+		default:
+			spec, rawURL = "", "" // more than one spec, or a flag require has not
+			i = len(args)
 		}
-		flagArgs = append(flagArgs, a)
 	}
-	fs := flag.NewFlagSet("require", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	rawURL := fs.String("url", "", "public URL of the instance (required)")
-	if err := fs.Parse(flagArgs); err != nil {
-		return exitcode.Usage
-	}
-	if spec == "" || fs.NArg() != 0 || *rawURL == "" {
+	if spec == "" || rawURL == "" {
 		errf("usage: zae require <service>[.<command>] --url https://…")
 		return exitcode.Usage
 	}
 	service, command, _ := strings.Cut(spec, ".")
-	base := strings.TrimRight(*rawURL, "/")
+	base := strings.TrimRight(rawURL, "/")
 	doc, code := discover(base)
 	if code != exitcode.OK {
 		return code
 	}
-	lk := doc.Find(service, command)
-	if command == "" {
-		if lk.Service == nil {
-			errf("not offered: %s declares no service %q (%s)", base, service, declared(doc))
-			return exitcode.NotOffered
+	svc := doc.Service(service)
+	words := []string{}
+	if command != "" {
+		words = strings.Split(command, ".")
+	}
+	if svc == nil {
+		return notOffered(doc, base, service, words)
+	}
+	// A service zae runs no command of is not offered, whatever it declares.
+	if rule := doc.ServiceRules(svc); rule != nil {
+		if code := refuse(rule); code != exitcode.Failed {
+			return code
 		}
+		return exitcode.NotOffered
+	}
+	if command == "" {
 		return exitcode.OK
 	}
-	return notOffered(lk, doc, base, service, command)
+	lk := doc.FindDotted(service, command)
+	if lk.Command == nil {
+		return notOffered(doc, base, service, words)
+	}
+	if rule := svc.CommandRules(lk.Command); rule != nil {
+		if code := refuse(rule); code != exitcode.Failed {
+			return code
+		}
+		return exitcode.NotOffered
+	}
+	return exitcode.OK
 }
 
 // discover fetches and maps discovery failures onto the contract.
@@ -223,18 +377,31 @@ func discover(base string) (*capability.Document, int) {
 	}
 }
 
-// notOffered maps a lookup miss onto exit 3 with a message that says what IS
-// there — the difference between an error and a dead end.
-func notOffered(lk capability.Lookup, doc *capability.Document, base, service, command string) int {
-	if lk.Service == nil {
+// notOffered answers a service or a command the document does not hold: exit
+// 3, with a message that says what IS there — the difference between an
+// error and a dead end. Where the document says the command needs a newer
+// version of the descriptor than this zae asked for, it is exit 6 and the
+// line for a newer schema.
+func notOffered(doc *capability.Document, base, service string, words []string) int {
+	if name, newer := doc.NeedsNewer(service, words...); newer {
+		return refuse(&capability.RuleError{Rule: capability.NewerSchema, Service: service, Command: name})
+	}
+	svc := doc.Service(service)
+	if svc == nil {
 		errf("not offered: %s declares no service %q (%s). Try: zae discover --url %s", base, service, declared(doc), base)
 		return exitcode.NotOffered
 	}
-	if lk.Command == nil {
-		errf("not offered: service %q on %s declares no command %q (it declares: %s)", service, base, command, strings.Join(lk.Service.CommandNames(), ", "))
-		return exitcode.NotOffered
+	// A name the document holds twice is nobody's: zae says so, and not
+	// which of the two lacks the command.
+	if rule := doc.ServiceRules(svc); rule != nil && rule.Rule == capability.NameTwice {
+		return refuse(rule)
 	}
-	return exitcode.OK
+	command := strings.Join(words, " ")
+	if len(words) > 0 && svc.CapabilityVersion < 2 {
+		command = words[0]
+	}
+	errf("not offered: service %q on %s declares no command %q (it declares: %s)", service, base, command, strings.Join(svc.CommandNames(), ", "))
+	return exitcode.NotOffered
 }
 
 func declared(doc *capability.Document) string {
@@ -245,41 +412,27 @@ func declared(doc *capability.Document) string {
 	return "services declaring capabilities: " + strings.Join(names, ", ")
 }
 
-func proxyKey(s *capability.Descriptor) string {
-	if s.ProxyKey != "" {
-		return s.ProxyKey
-	}
-	return s.Service
-}
-
-// fillPath substitutes {name} placeholders from --arg pairs and reports the
-// ones that were not supplied.
-func fillPath(path string, params []string) (string, []string) {
+// fillPath substitutes {name} placeholders from --arg pairs. It reports the
+// ones that were not supplied, and the first whose value is empty, . or ..:
+// a placeholder is filled inside one segment, and never with one that
+// climbs out of it.
+func fillPath(path string, params []string) (out string, missing []string, empty string) {
 	vals := map[string]string{}
 	for _, kv := range params {
 		k, v, _ := strings.Cut(kv, "=")
 		vals[k] = v
 	}
-	var missing []string
-	out := placeholderRe.ReplaceAllStringFunc(path, func(m string) string {
+	out = placeholderRe.ReplaceAllStringFunc(path, func(m string) string {
 		name := m[1 : len(m)-1]
 		v, ok := vals[name]
-		if !ok {
+		switch {
+		case !ok:
 			missing = append(missing, name)
 			return m
+		case (v == "" || v == "." || v == "..") && empty == "":
+			empty = name
 		}
 		return url.PathEscape(v)
 	})
-	return out, missing
-}
-
-func excerpt(b []byte) string {
-	s := strings.TrimSpace(string(b))
-	if len(s) > 200 {
-		s = s[:200] + "…"
-	}
-	if s == "" {
-		return "(empty body)"
-	}
-	return s
+	return out, missing, empty
 }

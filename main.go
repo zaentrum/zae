@@ -66,7 +66,8 @@ Usage:
   zae debug logs <workload> --url https://… [--follow] [--since 10m]
                                                    a workload's container logs, redacted
   zae debug events|bundle …                        the event tap, the support bundle ('zae debug help')
-  zae <service> <command> --url https://… [--arg k=v] [--query k=v] [--data JSON]
+  zae <service> <command…> --url https://… [arguments] [flags]
+                                                   a command the instance declares; --help lists its inputs
   zae version
 
 Exit codes (stable, for scripts): 0 ran · 1 the instance returned an error ·
@@ -124,14 +125,14 @@ func main() {
 	case "help", "--help", "-h":
 		usage()
 	default:
-		// Anything else is `zae <service> <command>`: resolved against the
+		// Anything else is `zae <service> <words…>`: resolved against the
 		// instance, never against this binary. A miss is reported by the
 		// instance's answer (exit 3/4), not as "unknown command" — that
 		// wording, and a usage dump, belong to typos in the static surface.
-		if len(os.Args) < 3 || strings.HasPrefix(os.Args[2], "-") {
+		if len(os.Args) < 3 || strings.HasPrefix(os.Args[1], "-") {
 			fmt.Fprintf(os.Stderr, "zae: usage: %q is not a built-in command; instance commands are `zae <service> <command> --url …`\n", os.Args[1])
 			os.Exit(exitcode.Usage)
 		}
-		os.Exit(invoke.Run(os.Args[1], os.Args[2], os.Args[3:]))
+		os.Exit(invoke.Run(os.Args[1], os.Args[2:]))
 	}
 }
