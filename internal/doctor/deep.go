@@ -52,6 +52,9 @@ type answer struct {
 // the token is only ever sent to the instance itself.
 var errOffInstance = errors.New("points away from the instance")
 
+// errBrokeOff: an answer began, and ended before its end.
+var errBrokeOff = errors.New("the answer broke off")
+
 // target resolves a path or URL against the instance: a site-rooted path is
 // the instance's own, an absolute URL is taken as it is.
 func (s *session) target(ref string) (*url.URL, error) {
@@ -106,7 +109,7 @@ func (s *session) request(ctx context.Context, method, ref, accept, doc string, 
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
-		return nil, fmt.Errorf("the answer broke off: %w", err)
+		return nil, fmt.Errorf("%w: %w", errBrokeOff, err)
 	}
 	size := resp.ContentLength
 	if size < 0 {

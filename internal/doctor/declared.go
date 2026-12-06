@@ -2,12 +2,17 @@ package doctor
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"github.com/zaentrum/zae/internal/capability"
@@ -25,8 +30,9 @@ import (
 //
 // A check is one read — at the service's base for a platform service, and
 // through the app proxy for an addon — answered within the doctor's ten
-// seconds, or failed with what happened instead: no answer in that time, or
-// none at all. A 2xx answer passes; one that is {"status": …, "detail": …}, its
+// seconds, or failed with what happened instead and never with where: no
+// answer in that time, the connection refused or closed, the answer broken
+// off. A 2xx answer passes; one that is {"status": …, "detail": …}, its
 // status ok, warn or fail, says which. A platform service's check counts as
 // the doctor's own: one that fails fails the run, and with it the platform's
 // verification after an update. An addon's counts as a warning at most: no
@@ -189,22 +195,49 @@ func (s *session) declared(ctx context.Context, name, path string, bearer bool) 
 }
 
 // noAnswer says why a check got no answer: that none came within the
-// doctor's time, or else what happened — the connection refused, or closed
-// before an answer — in the words of the failure, without the address and
-// as text.
+// doctor's time, or else what happened, and nothing but that. The failure's
+// own text names where the request went — an address, a port, a host's name
+// — and a check's line is read in a report and in a log: it names what
+// happened in words of zae's own, or of the system's own for it, and never
+// the place.
 func noAnswer(err error) string {
 	var timed interface{ Timeout() bool }
 	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &timed) && timed.Timeout()) {
 		return "no answer within " + requestTimeout.String()
 	}
-	return "no answer: " + clip(text(plain(err)), 200)
+	return "no answer: " + happened(err)
 }
 
-// plain is a failed request's cause without its address.
-func plain(err error) string {
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		return ue.Err.Error()
+// happened is what became of a request that got no answer, by the kind of
+// its failure: refused, closed, broken off, the name not found, TLS. What is
+// none of these is "the request failed", and no more is said of it.
+func happened(err error) string {
+	var (
+		errno   syscall.Errno
+		dns     *net.DNSError
+		host    x509.HostnameError
+		unknown x509.UnknownAuthorityError
+		invalid x509.CertificateInvalidError
+		verify  *tls.CertificateVerificationError
+		record  tls.RecordHeaderError
+		alert   tls.AlertError
+	)
+	switch {
+	case errors.Is(err, errOffInstance):
+		return "the check points away from the instance"
+	case errors.As(err, &dns):
+		return "the instance's name was not found"
+	case errors.As(err, &host), errors.As(err, &unknown), errors.As(err, &invalid),
+		errors.As(err, &verify), errors.As(err, &record), errors.As(err, &alert):
+		return "TLS failure"
+	case errors.Is(err, errBrokeOff), errors.Is(err, io.ErrUnexpectedEOF):
+		return "the answer broke off"
+	case errors.Is(err, io.EOF), errors.Is(err, net.ErrClosed):
+		return "the connection was closed before an answer"
+	case errors.As(err, &errno):
+		// The system's own word for it: connection refused, connection reset
+		// by peer, no route to host.
+		return text(errno.Error())
 	}
-	return err.Error()
+	return "the request failed"
 }

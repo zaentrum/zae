@@ -215,7 +215,8 @@ shows the last one, and `zae platform verify` asks for one now.
 - **Then what the services declare.** Each check a service declares in its
   capability descriptor is one read — a platform service's at its base, an
   addon's through the app proxy — answered within ten seconds, or failed with
-  what happened instead. A 2xx passes;
+  what happened instead, *no answer: connection refused*, and never with the
+  address. A 2xx passes;
   `{"status": "ok|warn|fail", "detail": "…"}` says which. A check for admins
   is skipped for an account that is none. A platform service's failure fails
   the run; an addon's is a warning at most. Without `--sign-in`, doctor says

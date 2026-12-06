@@ -2,11 +2,19 @@ package doctor
 
 import (
 	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -295,8 +303,8 @@ func TestRC23ACheckWithoutAnAnswerSaysWhatHappened(t *testing.T) {
 		says    string
 		saysNot string
 	}{
-		"the connection is closed": {closes, "no answer: ", "within"},
-		"the answer breaks off":    {breaksOff, "no answer: the answer broke off: ", "within"},
+		"the connection is closed": {closes, "no answer: the connection was closed before an answer|no answer: connection reset by peer", "within"},
+		"the answer breaks off":    {breaksOff, "no answer: the answer broke off", "within"},
 		"the answer stalls":        {stalls, "no answer within 300ms", "no answer: "},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -307,10 +315,14 @@ func TestRC23ACheckWithoutAnAnswerSaysWhatHappened(t *testing.T) {
 			code, out, _ := doctor(t, "--url", w.srv.URL, "--sign-in")
 			for check, want := range map[string]string{"portal: registry": "✗", "sample: system": "!"} {
 				got := line(out, check)
-				if mark(out, check) != want || !strings.Contains(got, c.says) || strings.Contains(got, c.saysNot) {
-					t.Errorf("%s: want %s and a line that says %q and not %q, got %q", check, want, c.says, c.saysNot, got)
+				ends := false
+				for _, says := range strings.Split(c.says, "|") { // a connection that is closed is seen as closed, or as reset
+					ends = ends || strings.HasSuffix(got, says)
 				}
-				if strings.Contains(got, w.srv.URL) || strings.Contains(got, "http://") {
+				if mark(out, check) != want || !ends || strings.Contains(got, c.saysNot) {
+					t.Errorf("%s: want %s and a line that ends %q and says no %q, got %q", check, want, c.says, c.saysNot, got)
+				}
+				if strings.Contains(got, w.srv.URL) || strings.Contains(got, "http://") || strings.Contains(got, "127.0.0.1") {
 					t.Errorf("%s: the line holds no address: %q", check, got)
 				}
 			}
@@ -318,6 +330,66 @@ func TestRC23ACheckWithoutAnAnswerSaysWhatHappened(t *testing.T) {
 				t.Errorf("a platform service's check without an answer fails the run: %d", code)
 			}
 		})
+	}
+}
+
+// R.C23: a check without an answer names what happened, and never where: no
+// address, no port and no host's name is in its line, whatever the failure's
+// own text holds. A failure zae knows no kind for is "the request failed",
+// and nothing of its text.
+func TestRC23ACheckWithoutAnAnswerNamesNoAddress(t *testing.T) {
+	const address = "192.0.2.40:8443"
+	at := &net.TCPAddr{IP: net.IPv4(192, 0, 2, 40), Port: 8443}
+	dial := func(cause error) error {
+		return &url.Error{Op: "Get", URL: "https://media.example.org/api/portal/health/registry",
+			Err: &net.OpError{Op: "dial", Net: "tcp", Addr: at, Err: cause}}
+	}
+	for name, c := range map[string]struct {
+		err  error
+		want string
+	}{
+		"refused":             {dial(os.NewSyscallError("connect", syscall.ECONNREFUSED)), "no answer: connection refused"},
+		"reset":               {dial(os.NewSyscallError("read", syscall.ECONNRESET)), "no answer: connection reset by peer"},
+		"no route":            {dial(os.NewSyscallError("connect", syscall.EHOSTUNREACH)), "no answer: no route to host"},
+		"closed":              {dial(io.EOF), "no answer: the connection was closed before an answer"},
+		"broken off":          {fmt.Errorf("%w: %w", errBrokeOff, dial(os.NewSyscallError("read", syscall.ECONNRESET))), "no answer: the answer broke off"},
+		"ended early":         {dial(io.ErrUnexpectedEOF), "no answer: the answer broke off"},
+		"the name":            {dial(&net.DNSError{Err: "no such host", Name: "media.example.org", Server: address, IsNotFound: true}), "no answer: the instance's name was not found"},
+		"an unknown issuer":   {dial(&tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}), "no answer: TLS failure"},
+		"no TLS at all":       {dial(tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake from " + address}), "no answer: TLS failure"},
+		"an alert":            {dial(tls.AlertError(40)), "no answer: TLS failure"},
+		"away from it":        {errOffInstance, "no answer: the check points away from the instance"},
+		"a deadline":          {dial(context.DeadlineExceeded), "no answer within " + requestTimeout.String()},
+		"a kind zae knows no": {dial(errors.New("proxyconnect tcp: dial tcp " + address + ": something media.example.org never did before")), "no answer: the request failed"},
+		"one with an escape":  {errors.New("\x1b[2J at " + address), "no answer: the request failed"},
+	} {
+		got := noAnswer(c.err)
+		if got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+		for _, where := range []string{address, "192.0.2.40", "8443", "media.example.org", "http", "tcp", "dial"} {
+			if strings.Contains(got, where) {
+				t.Errorf("%s: the line names where the request went (%q): %q", name, where, got)
+			}
+		}
+	}
+
+	// And as a request that is refused really fails: a port nobody listens at.
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := listener.Addr().String()
+	listener.Close()
+	_, err = (&http.Client{Timeout: 2 * time.Second}).Get("http://" + closed + "/api/portal/health/registry")
+	if err == nil {
+		t.Fatal("a port nobody listens at answered")
+	}
+	if !strings.Contains(err.Error(), closed) {
+		t.Fatalf("the failure's own text names the address, which is what this test is about: %v", err)
+	}
+	if got := noAnswer(err); !strings.Contains(got, "refused") || strings.ContainsAny(got, "0123456789") || strings.Contains(got, "dial") {
+		t.Errorf("a refused connection says so, and names no address: %q", got)
 	}
 }
 
