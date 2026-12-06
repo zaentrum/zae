@@ -214,11 +214,12 @@ shows the last one, and `zae platform verify` asks for one now.
   GraphQL, where a refusal in the service's own words counts as reachable.
 - **Then what the services declare.** Each check a service declares in its
   capability descriptor is one read — a platform service's at its base, an
-  addon's through the app proxy — answered within ten seconds. A 2xx passes;
+  addon's through the app proxy — answered within ten seconds, or failed with
+  what happened instead. A 2xx passes;
   `{"status": "ok|warn|fail", "detail": "…"}` says which. A check for admins
   is skipped for an account that is none. A platform service's failure fails
   the run; an addon's is a warning at most. Without `--sign-in`, doctor says
-  how many are declared and runs none.
+  how many it would run and runs none.
 - **Data-independent, read-only, bounded.** An empty instance passes: a check
   that needs a title, a person or a package the instance does not have is a
   skip. Every request is a read — GETs, the sign-in's two posts, one GraphQL

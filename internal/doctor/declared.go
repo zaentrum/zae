@@ -3,6 +3,7 @@ package doctor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -24,7 +25,8 @@ import (
 //
 // A check is one read — at the service's base for a platform service, and
 // through the app proxy for an addon — answered within the doctor's ten
-// seconds. A 2xx answer passes; one that is {"status": …, "detail": …}, its
+// seconds, or failed with what happened instead: no answer in that time, or
+// none at all. A 2xx answer passes; one that is {"status": …, "detail": …}, its
 // status ok, warn or fail, says which. A platform service's check counts as
 // the doctor's own: one that fails fails the run, and with it the platform's
 // verification after an update. An addon's counts as a warning at most: no
@@ -34,16 +36,26 @@ import (
 const mePath = "/api/portal/me"
 
 // declaredCount is the line a run without a sign-in has for the declared
-// checks: how many there are. ok is false where none is declared, or where
-// the instance could not say.
+// checks: how many there are that --sign-in would run. A check that breaks
+// the rules of whose descriptor it is, or whose service does, is never read
+// and is not counted: the line does not promise checks that are not made.
+// ok is false where none is declared, or where the instance could not say.
 func declaredCount(base *url.URL) (Result, bool) {
 	doc, err := capability.Fetch(context.Background(), base.String())
 	if err != nil {
 		return Result{}, false
 	}
 	n := 0
-	for _, s := range doc.Services {
-		n += len(s.Checks)
+	for i := range doc.Services {
+		svc := &doc.Services[i]
+		if doc.ServiceRules(svc) != nil {
+			continue
+		}
+		for j := range svc.Checks {
+			if svc.CheckRules(&svc.Checks[j]) == nil {
+				n++
+			}
+		}
 	}
 	if n == 0 {
 		return Result{}, false
@@ -150,7 +162,7 @@ func (s *session) declared(ctx context.Context, name, path string, bearer bool) 
 	a, err := s.get(ctx, path, "application/json", bearer, 1<<20)
 	switch {
 	case err != nil:
-		return Result{Name: name, Status: Fail, Detail: "no answer within " + requestTimeout.String() + " — " + text(plain(err))}
+		return Result{Name: name, Status: Fail, Detail: noAnswer(err)}
 	case a.status >= 300 && a.status < 400:
 		return Result{Name: name, Status: Fail, Detail: fmt.Sprintf("answered with a redirect (HTTP %d), which zae doesn't follow", a.status)}
 	case a.status == http.StatusUnauthorized || a.status == http.StatusForbidden:
@@ -176,9 +188,22 @@ func (s *session) declared(ctx context.Context, name, path string, bearer bool) 
 	return Result{Name: name, Status: OK, Detail: fmt.Sprintf("answered %d", a.status)}
 }
 
+// noAnswer says why a check got no answer: that none came within the
+// doctor's time, or else what happened — the connection refused, or closed
+// before an answer — in the words of the failure, without the address and
+// as text.
+func noAnswer(err error) string {
+	var timed interface{ Timeout() bool }
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &timed) && timed.Timeout()) {
+		return "no answer within " + requestTimeout.String()
+	}
+	return "no answer: " + clip(text(plain(err)), 200)
+}
+
 // plain is a failed request's cause without its address.
 func plain(err error) string {
-	if ue, ok := err.(*url.Error); ok {
+	var ue *url.Error
+	if errors.As(err, &ue) {
 		return ue.Err.Error()
 	}
 	return err.Error()

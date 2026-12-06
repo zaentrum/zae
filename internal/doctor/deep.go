@@ -106,7 +106,7 @@ func (s *session) request(ctx context.Context, method, ref, accept, doc string, 
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
-		return nil, fmt.Errorf("the answer broke off: %v", err)
+		return nil, fmt.Errorf("the answer broke off: %w", err)
 	}
 	size := resp.ContentLength
 	if size < 0 {

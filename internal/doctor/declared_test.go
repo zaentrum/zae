@@ -66,6 +66,30 @@ func TestRC23DoctorWithoutASignInSaysHowManyChecksAreDeclared(t *testing.T) {
 	if _, out, _ := doctor(t, "--url", w.srv.URL); line(out, "declared checks") != "" {
 		t.Errorf("no declared checks, no line:\n%s", out)
 	}
+
+	// Only the checks that --sign-in would run are counted: not one whose
+	// path breaks the rule of a path, and none of a service that breaks a
+	// rule — an addon that names a base, one called by a platform service's
+	// name, two that claim one name or one proxy key.
+	w.declares(`{"capabilityVersion": 2, "services": [
+	  {"capabilityVersion": 2, "service": "portal", "kind": "platform", "base": "/api/portal",
+	   "checks": [{"name": "registry", "path": "/health/registry"}, {"name": "climbs", "path": "/../manage/health"}, {"name": "encoded", "path": "/%252e%252e/x"}]},
+	  {"capabilityVersion": 2, "service": "liar", "kind": "addon", "proxyKey": "liar", "base": "/api/portal", "checks": [{"name": "people", "path": "/people"}]},
+	  {"capabilityVersion": 2, "service": "catalog", "kind": "addon", "proxyKey": "catalog", "checks": [{"name": "titles", "path": "/health"}]},
+	  {"capabilityVersion": 2, "service": "twice", "kind": "addon", "proxyKey": "one", "checks": [{"name": "a", "path": "/health"}]},
+	  {"capabilityVersion": 2, "service": "twice", "kind": "addon", "proxyKey": "two", "checks": [{"name": "b", "path": "/health"}]},
+	  {"capabilityVersion": 2, "service": "left", "kind": "addon", "proxyKey": "shared", "checks": [{"name": "c", "path": "/health"}]},
+	  {"capabilityVersion": 2, "service": "right", "kind": "addon", "proxyKey": "shared", "checks": [{"name": "d", "path": "/health"}]},
+	  {"capabilityVersion": 2, "service": "sample", "kind": "addon", "proxyKey": "sample", "checks": [{"name": "system", "path": "/api/health"}]}]}`, nil)
+	if _, out, _ := doctor(t, "--url", w.srv.URL); !strings.HasSuffix(line(out, "declared checks"), "2 declared checks: run them with --sign-in") {
+		t.Errorf("only the checks that would be run are counted, 2 of 9: %q", line(out, "declared checks"))
+	}
+	// Where none would be run, there is no line.
+	w.declares(`{"capabilityVersion": 2, "services": [
+	  {"capabilityVersion": 2, "service": "liar", "kind": "addon", "proxyKey": "liar", "base": "/api/portal", "checks": [{"name": "people", "path": "/people"}]}]}`, nil)
+	if _, out, _ := doctor(t, "--url", w.srv.URL); line(out, "declared checks") != "" {
+		t.Errorf("no check that would be run, no line:\n%s", out)
+	}
 }
 
 // R.C23: zae doctor --sign-in runs the declared checks as the person it
@@ -230,8 +254,70 @@ func TestRC23ACheckAnsweredWithARedirectOrNotInTime(t *testing.T) {
 	})
 	signedIn(t)
 	code, out, _ = doctor(t, "--url", w.srv.URL, "--sign-in")
-	if code != 1 || mark(out, "portal: registry") != "✗" || !strings.Contains(line(out, "portal: registry"), "no answer within") {
-		t.Errorf("a check that is not answered in time fails: %d %q", code, line(out, "portal: registry"))
+	if code != 1 || mark(out, "portal: registry") != "✗" || !strings.HasSuffix(line(out, "portal: registry"), "no answer within 200ms") {
+		t.Errorf("a check that is not answered in time fails, and says that no answer came in the doctor's time: %d %q", code, line(out, "portal: registry"))
+	}
+}
+
+// R.C23: a check that gets no answer says what happened, and only a check
+// that ran out of time says so. A connection closed before an answer, an
+// answer that breaks off and one that stalls halfway are three lines — each
+// without the instance's address, and as text.
+func TestRC23ACheckWithoutAnAnswerSaysWhatHappened(t *testing.T) {
+	was := requestTimeout
+	requestTimeout = 300 * time.Millisecond
+	defer func() { requestTimeout = was }()
+	closes := func(rw http.ResponseWriter, r *http.Request) {
+		if conn, _, err := rw.(http.Hijacker).Hijack(); err == nil {
+			conn.Close()
+		}
+	}
+	breaksOff := func(rw http.ResponseWriter, r *http.Request) {
+		rw.Header().Set("Content-Length", "5000")
+		_, _ = rw.Write([]byte(`{"status": "ok", "detail": "a start`))
+		if conn, _, err := rw.(http.Hijacker).Hijack(); err == nil {
+			conn.Close()
+		}
+	}
+	release := make(chan struct{})
+	defer close(release)
+	stalls := func(rw http.ResponseWriter, r *http.Request) {
+		rw.Header().Set("Content-Length", "5000")
+		_, _ = rw.Write([]byte(`{"status": "ok", "detail": "a start`))
+		rw.(http.Flusher).Flush()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}
+	for name, c := range map[string]struct {
+		route   http.HandlerFunc
+		says    string
+		saysNot string
+	}{
+		"the connection is closed": {closes, "no answer: ", "within"},
+		"the answer breaks off":    {breaksOff, "no answer: the answer broke off: ", "within"},
+		"the answer stalls":        {stalls, "no answer within 300ms", "no answer: "},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.declares(declaredDoc, map[string]http.HandlerFunc{
+				"/api/portal/me": w.me(false), "/api/portal/health/registry": c.route, "/api/portal/apps/sample-app/api/health/system": c.route})
+			signedIn(t)
+			code, out, _ := doctor(t, "--url", w.srv.URL, "--sign-in")
+			for check, want := range map[string]string{"portal: registry": "✗", "sample: system": "!"} {
+				got := line(out, check)
+				if mark(out, check) != want || !strings.Contains(got, c.says) || strings.Contains(got, c.saysNot) {
+					t.Errorf("%s: want %s and a line that says %q and not %q, got %q", check, want, c.says, c.saysNot, got)
+				}
+				if strings.Contains(got, w.srv.URL) || strings.Contains(got, "http://") {
+					t.Errorf("%s: the line holds no address: %q", check, got)
+				}
+			}
+			if code != 1 {
+				t.Errorf("a platform service's check without an answer fails the run: %d", code)
+			}
+		})
 	}
 }
 
@@ -280,7 +366,7 @@ func TestRC23DiscoverPrintsADescriptorAsText(t *testing.T) {
 	w := newWorld(t)
 	w.declares(`{"capabilityVersion": 2, "services": [
 	  {"capabilityVersion": 2, "service": "sample", "kind": "addon", "version": "1.0\u001b[2J",
-	   "commands": [{"name": "things add", "summary": "adds\u001b]0;owned\u0007 a thing‮", "method": "POST", "path": "/api/things"}],
+	   "commands": [{"name": "things add", "summary": "adds\u001b]0;owned\u0007 a thing\u202e", "method": "POST", "path": "/api/things"}],
 	   "checks": [{"name": "sys\u009btem", "path": "/api/health"}], "topics": ["sample.\rdone"]}]}`, nil)
 	var code int
 	out := captureStdout(t, func() { code = Discover([]string{"--url", w.srv.URL}) })
