@@ -152,7 +152,9 @@ func (s *session) run(ctx context.Context) []Result {
 	if s.noAPIs != "" {
 		return append(out, notRun(s.noAPIs))
 	}
-	return append(out, s.deepChecks(ctx)...)
+	out = append(out, s.deepChecks(ctx)...)
+	// Last, what the instance's own services declare for the doctor to run.
+	return append(out, s.declaredChecks(ctx)...)
 }
 
 // borrow takes the bearer every other command would send — ZAE_TOKEN, else

@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zaentrum/zae/internal/capability"
 	"github.com/zaentrum/zae/internal/instance"
 )
 
@@ -81,6 +82,12 @@ type world struct {
 	pages        map[string]string // path → HTML
 	assets       map[string]string // path → content type ("" is a 404)
 	acceptsToken func(tok string) bool
+
+	// What the instance's services declare: the discovery document, "" for
+	// an instance that has none, and the routes its checks are read at —
+	// each answers for itself, a bearer or none.
+	discovery string
+	declared  map[string]http.HandlerFunc
 }
 
 type authRequest struct {
@@ -211,6 +218,10 @@ func (w *world) serve(rw http.ResponseWriter, r *http.Request) {
 		writeJSON(rw, map[string]any{"product": "chino", "apiBase": w.srv.URL + "/api", "oidcIssuer": w.issuer(),
 			"oidcAudience": "chino", "oidcEnabled": true,
 			"oidcClientId": map[string]string{"web": webClient, "portal": "zaentrum-web", "tv": "chino-tv"}})
+	case p == capability.Path && w.discovery != "":
+		fmt.Fprint(rw, w.discovery)
+	case w.declared[p] != nil:
+		w.declared[p](rw, r)
 	case strings.HasPrefix(p, "/api/"):
 		w.api(rw, r)
 	default:

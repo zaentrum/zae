@@ -14,6 +14,7 @@ $ zae doctor --url https://media.example.org
   ✓ oidc issuer                  …/auth/realms/zaentrum serves discovery (advertised by /api/config)
   ✓ image registry               ghcr.io/zaentrum/portal-api:latest pulls anonymously
   ✓ capability discovery         2 service(s) declare capabilities (schema v2)
+  - declared checks              3 declared checks: run them with --sign-in
 
 doctor: no failures
 
@@ -211,6 +212,13 @@ shows the last one, and `zae platform verify` asks for one now.
   credits, its poster, a person found by a credit's name, their page and
   portrait, the master playlist of a packaged title. The catalog console's
   GraphQL, where a refusal in the service's own words counts as reachable.
+- **Then what the services declare.** Each check a service declares in its
+  capability descriptor is one read — a platform service's at its base, an
+  addon's through the app proxy — answered within ten seconds. A 2xx passes;
+  `{"status": "ok|warn|fail", "detail": "…"}` says which. A check for admins
+  is skipped for an account that is none. A platform service's failure fails
+  the run; an addon's is a warning at most. Without `--sign-in`, doctor says
+  how many are declared and runs none.
 - **Data-independent, read-only, bounded.** An empty instance passes: a check
   that needs a title, a person or a package the instance does not have is a
   skip. Every request is a read — GETs, the sign-in's two posts, one GraphQL
@@ -789,6 +797,7 @@ still wins, for service accounts and CI.
 | Instance-side capability discovery (`/api/portal/cli/discovery`) | ✅ served by portal-api; acquire is the first service declaring itself (10 commands) |
 | Running discovered commands, with the exit-code contract and `zae require` | ✅ v0.2 |
 | Commands of version 2 of the descriptor: inputs, the plan and its question, tables and pages, files, secrets, `--follow`, `--wait` | 🔶 built against the contract; needs a portal-api that answers version 2, and a service that declares such commands |
+| Declared checks, run by `zae doctor --sign-in` | 🔶 built against the contract |
 | `zae addon add/list/status/upgrade/remove` (charts installed by the operator) | 🔶 built against the addon chart API; needs an instance whose portal-api and operator ship it |
 | Addons added by their address: `zae addon add http://…`, `refresh`, and them in `list`/`status`/`remove` | ✅ `list` and `status` (by `GET /api/portal/addons/{key}`) run against a live instance; the writes are built against the portal's address-addon API (`POST`/`DELETE /api/portal/addons`) |
 | `zae platform status/controller/update/restart/scale` (the operator console) | 🔶 built against the portal's operator console; needs an operator-managed instance — an older portal-api works, with a weaker `--wait` that says so. `controller` shows what is in charge and names where it is updated; updating it is out of scope by design |
@@ -796,7 +805,7 @@ still wins, for service accounts and CI.
 | `zae login` / `logout` / `whoami` (device grant with PKCE, refresh, per-instance sessions) | 🔶 built; needs a portal-api that advertises `auth` and an operator-created public client. `whoami` asking the instance — its subject and expiry too — runs against a live one; `logout` revoking at the issuer (RFC 7009) is built against the issuer's metadata |
 | `zae debug logs` / `events` / `bundle` (the portal's debug console) | ✅ `logs` — pods by their owner, `--follow` by `sinceTime` — and `events` run against a live instance; `bundle` is built against the portal's support bundle |
 | `zae setup` (the first-run checklist) | 🔶 the checklist runs against a live instance; `metadata`, `scan`, `pipeline`, `done` and `reopen` are built against the portal's setup API and the operator console's pipeline switch |
-| Registered checks, `events tail`, journey smoke tests, `addon lint` | 🧭 next — discovery and login are in place |
+| `events tail`, journey smoke tests, `addon lint` | 🧭 next — discovery and login are in place |
 
 The platform-side design lives in the zaentrum docs:
 [Extending zaentrum](https://github.com/zaentrum/zaentrum/wiki/extending).

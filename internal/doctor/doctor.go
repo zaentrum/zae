@@ -95,10 +95,10 @@ func client() *http.Client {
 	}
 }
 
-// Run executes the static check suite against a public instance URL and then
-// asks the instance what registered checks it offers; with --sign-in it then
-// signs in and uses the platform. Exit code: 1 if any check FAILed, else 0
-// (warnings and skips do not fail the run).
+// Run executes the static check suite against a public instance URL and says
+// how many checks the instance's services declare; with --sign-in it then
+// signs in, uses the platform and runs those checks. Exit code: 1 if any
+// check FAILed, else 0 (warnings and skips do not fail the run).
 func Run(args []string, version string) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -132,6 +132,13 @@ func Run(args []string, version string) int {
 	fmt.Fprintf(stdout, "zae %s · doctor · %s\n\n", version, base)
 
 	results := staticChecks(base, *realm)
+	if !*signIn {
+		// Outside-in and without a sign-in, the doctor says how many checks
+		// the services declare, and runs none.
+		if r, ok := declaredCount(base); ok {
+			results = append(results, r)
+		}
+	}
 	list(results)
 	if *signIn {
 		more := signedInChecks(context.Background(), base, version)
