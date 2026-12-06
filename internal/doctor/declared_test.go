@@ -82,7 +82,7 @@ func TestRC23DoctorWithoutASignInSaysHowManyChecksAreDeclared(t *testing.T) {
 	  {"capabilityVersion": 2, "service": "right", "kind": "addon", "proxyKey": "shared", "checks": [{"name": "d", "path": "/health"}]},
 	  {"capabilityVersion": 2, "service": "sample", "kind": "addon", "proxyKey": "sample", "checks": [{"name": "system", "path": "/api/health"}]}]}`, nil)
 	if _, out, _ := doctor(t, "--url", w.srv.URL); !strings.HasSuffix(line(out, "declared checks"), "2 declared checks: run them with --sign-in") {
-		t.Errorf("only the checks that would be run are counted, 2 of 9: %q", line(out, "declared checks"))
+		t.Errorf("only the checks that would be run are counted, 2 of 10: %q", line(out, "declared checks"))
 	}
 	// Where none would be run, there is no line.
 	w.declares(`{"capabilityVersion": 2, "services": [
