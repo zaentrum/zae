@@ -2,6 +2,7 @@ package addon
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -75,6 +76,8 @@ type fakeAddresses struct {
 	// olderRead is a portal-api older than GET /addons/{key}: "405" serves
 	// only its DELETE, as the router then answers; "404" serves neither.
 	olderRead string
+	// afterCheck runs once a check is answered: the addon changes, say.
+	afterCheck func()
 }
 
 func newAddresses(t *testing.T) (*fakeAddresses, *httptest.Server) {
@@ -200,6 +203,7 @@ func (f *fakeAddresses) install(w http.ResponseWriter, r *http.Request) {
 		DryRun               bool   `json:"dryRun"`
 		ReplaceAddress       bool   `json:"replaceAddress"`
 		ApproveContributions bool   `json:"approveContributions"`
+		ManifestSHA256       string `json:"manifestSha256"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ProxyURL == "" {
 		http.Error(w, "proxyUrl is required (the addon's in-cluster address, e.g. http://example)", http.StatusBadRequest)
@@ -215,6 +219,16 @@ func (f *fakeAddresses) install(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dry := body.DryRun && !f.oldPortal
+	if dry && f.afterCheck != nil {
+		defer f.afterCheck()
+	}
+	// The hash of the manifest the address serves; an install that approves
+	// names the one its check read.
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprint(m.version, m.adds))))
+	if !dry && body.ApproveContributions && body.ManifestSHA256 != hash {
+		http.Error(w, "the addon changed since the check: it serves another manifest than the one the check listed, so nothing is approved — check it again, and approve what that check lists", http.StatusConflict)
+		return
+	}
 	existing := f.addons[m.service]
 	if existing != nil && existing.chart != "" {
 		http.Error(w, fmt.Sprintf("addon %q is installed from the chart %s — upgrade or reconfigure it as a chart addon", m.service, existing.chart), http.StatusConflict)
@@ -251,7 +265,7 @@ func (f *fakeAddresses) install(w http.ResponseWriter, r *http.Request) {
 			}
 			adds = append(adds, map[string]any{"key": c.key, "slot": c.slot, "where": c.where, "title": c.title, "handed": c.handed, "waits": waits})
 		}
-		out["adds"], out["contributions"] = adds, len(m.adds)
+		out["adds"], out["contributions"], out["manifestSha256"] = adds, len(m.adds), hash
 		if m.note != "" {
 			out["contributionsNote"] = m.note
 		}

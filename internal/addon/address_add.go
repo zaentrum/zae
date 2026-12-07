@@ -52,6 +52,10 @@ type installResult struct {
 	// was set aside.
 	Adds              []appContribution `json:"adds"`
 	ContributionsNote string            `json:"contributionsNote"`
+	// ManifestSHA256 is the hash of the manifest the check read. An install
+	// that approves names it, and the portal refuses one whose addon changed
+	// since: what is approved is what the plan listed.
+	ManifestSHA256 string `json:"manifestSha256"`
 }
 
 // appContribution is one thing an addon adds to the apps, as the portal's
@@ -120,9 +124,11 @@ var addressOnly = []string{"dry-run", "space", "replace-address", "json"}
 // and installs — or, with --dry-run, stops after the check.
 //
 // Answering yes approves what the check listed of what the addon adds to the
-// apps, as confirming the install in the portal does. --yes answers without
-// anyone reading it, so it approves only with --approve-contributions; without
-// it the addon is installed and its contributions wait.
+// apps, as confirming the install in the portal does, naming the manifest the
+// check read: an addon that changed since is refused, and nothing is
+// approved. --yes answers without anyone reading it, so it approves only with
+// --approve-contributions; without it the addon is installed and its
+// contributions wait.
 func addAddress(s *session, base, raw string, set map[string]bool, space string, dryRun, replace, yes, approve, asJSON bool) int {
 	for _, f := range chartOnly {
 		if set[f] {
@@ -195,7 +201,7 @@ func addAddress(s *session, base, raw string, set map[string]bool, space string,
 		body["replaceAddress"] = true
 	}
 	if approving && len(chk.Adds) > 0 {
-		body["approveContributions"] = true
+		body["approveContributions"], body["manifestSha256"] = true, chk.ManifestSHA256
 	}
 	return installAddress(s, c, base, chk.Key, body)
 }

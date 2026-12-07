@@ -147,3 +147,32 @@ func TestRC19C2ThePlanSaysWhatIsSetAsideAndAChartTakesNoApproval(t *testing.T) {
 		t.Errorf("a chart with --approve-contributions: want 2 and no call, got %d %q %v", code, errs, f.calls)
 	}
 }
+
+// 19.C2: answering yes approves what the plan listed, naming the manifest the
+// check read; where the addon changed since, the portal refuses the install,
+// and zae says so in its words, exits 1, and nothing is installed or approved.
+func TestRC19C2AnApprovalNamesTheManifestThePlanListed(t *testing.T) {
+	f, srv := newAddresses(t)
+	serveRequests(f, requestsFind)
+	code, out, errs := run(t, "y\n", true, "add", "http://sample-addon", "--url", srv.URL, "--dry-run", "--json")
+	if code != exitcode.OK || !strings.Contains(out, `"manifestSha256":"`) {
+		t.Fatalf("the check answers the hash of the manifest it read: %d %s %s", code, out, errs)
+	}
+	f.forget()
+	if code, _, errs := run(t, "y\n", true, "add", "http://sample-addon", "--url", srv.URL); code != exitcode.OK {
+		t.Fatalf("add: %d %s", code, errs)
+	}
+	check, install := f.body(post, 1), f.body(post, 2)
+	if check["manifestSha256"] != nil || install["approveContributions"] != true || install["manifestSha256"] == "" || install["manifestSha256"] == nil {
+		t.Fatalf("the install names the hash the check answered: check %v, install %v", check, install)
+	}
+
+	// The addon changes between the plan and the answer.
+	f2, srv2 := newAddresses(t)
+	serveRequests(f2, requestsFind)
+	f2.afterCheck = func() { serveRequests(f2, requestsFind, requestsLike) }
+	code, out, errs = run(t, "y\n", true, "add", "http://sample-addon", "--url", srv2.URL)
+	if code != exitcode.Failed || !strings.Contains(errs, "the addon changed since the check") || f2.installs != 0 || f2.addons["sample"] != nil {
+		t.Fatalf("an addon that changed since the plan: want 1 with the portal's words and nothing installed, got %d\n%s\n%s", code, out, errs)
+	}
+}
