@@ -195,3 +195,26 @@ func TestTheTokenStaysOnTheInstance(t *testing.T) {
 		t.Fatalf("an off-instance poster is not fetched with the token: %s", line(out, "chino-api: poster"))
 	}
 }
+
+// zae#9: the doctor writes sizes in decimal units, as the rest of zae does,
+// so that one size is never shown two ways in one run: 64 MiB is "67 MB" here
+// as in a declared command's answer.
+func TestBytesOfWritesDecimalUnits(t *testing.T) {
+	for n, want := range map[int64]string{
+		0:             "0 bytes",
+		999:           "999 bytes",
+		1_000:         "1 KB",
+		1_024:         "1 KB",
+		999_499:       "999 KB",
+		999_500:       "1 MB",
+		1_048_576:     "1 MB",
+		67_108_864:    "67 MB",
+		999_499_999:   "999 MB",
+		999_500_000:   "1 GB",
+		1_500_000_000: "1.5 GB",
+	} {
+		if got := bytesOf(n); got != want {
+			t.Errorf("bytesOf(%d) = %q, want %q", n, got, want)
+		}
+	}
+}

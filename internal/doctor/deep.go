@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -750,13 +752,18 @@ func count(n int, one, many string) string {
 	return fmt.Sprintf("%d %s", n, many)
 }
 
-// bytesOf names a size for a person.
+// bytesOf names a size for a person, in decimal units as the rest of zae
+// writes sizes: whole KB and MB, rounded, and GB with one decimal and no
+// trailing zero, so that one size is never shown two ways in one run.
 func bytesOf(n int64) string {
+	f := float64(n)
 	switch {
-	case n >= 1<<20:
-		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
-	case n >= 1<<10:
-		return fmt.Sprintf("%d KB", n>>10)
+	case n < 1_000:
+		return fmt.Sprintf("%d bytes", n)
+	case math.Round(f/1e3) < 1_000:
+		return fmt.Sprintf("%.0f KB", math.Round(f/1e3))
+	case math.Round(f/1e6) < 1_000:
+		return fmt.Sprintf("%.0f MB", math.Round(f/1e6))
 	}
-	return fmt.Sprintf("%d bytes", n)
+	return strconv.FormatFloat(math.Round(f/1e8)/10, 'f', -1, 64) + " GB"
 }
