@@ -59,6 +59,17 @@ func Discover(args []string) int {
 		} else {
 			fmt.Fprintf(stdout, "%s (%s)\n", text(s.Service), text(s.Kind))
 		}
+		// A platform service that did not answer (R.C28) is named, with
+		// nothing it declares.
+		if doc.NotAnswered(&s) {
+			if s.LeftOut() {
+				fmt.Fprintln(stdout, "  the platform left its descriptor out, so its commands can't run; portal-api's log says why")
+			} else {
+				fmt.Fprintln(stdout, "  did not answer the platform, so its commands can't run now")
+			}
+			fmt.Fprintln(stdout)
+			continue
+		}
 		for _, c := range s.Commands {
 			fmt.Fprintf(stdout, "  zae %s %-18s %s\n", text(s.Service), text(c.Name), text(c.Summary))
 		}

@@ -35,25 +35,34 @@ import (
 // off. A 2xx answer passes; one that is {"status": …, "detail": …}, its
 // status ok, warn or fail, says which. A platform service's check counts as
 // the doctor's own: one that fails fails the run, and with it the platform's
-// verification after an update. An addon's counts as a warning at most: no
-// update of the platform is undone for an addon.
+// verification after an update; so does a platform service the document
+// names as not answered, whose checks could not run (R.C28). An addon's
+// counts as a warning at most: no update of the platform is undone for an
+// addon.
 
 // mePath is the portal's answer to "who is this bearer".
 const mePath = "/api/portal/me"
 
-// declaredCount is the line a run without a sign-in has for the declared
-// checks: how many there are that --sign-in would run. A check that breaks
-// the rules of whose descriptor it is, or whose service does, is never read
-// and is not counted: the line does not promise checks that are not made.
-// ok is false where none is declared, or where the instance could not say.
-func declaredCount(base *url.URL) (Result, bool) {
+// declaredCount is what a run without a sign-in has for the declared checks:
+// how many there are that --sign-in would run. A check that breaks the rules
+// of whose descriptor it is, or whose service does, is never read and is not
+// counted: the line does not promise checks that are not made. A platform
+// service the document names as not answered (R.C28) has a line of its own
+// before it, a warning: its checks would not run either. Nothing where none
+// is declared and none is named so, or where the instance could not say.
+func declaredCount(base *url.URL) []Result {
 	doc, err := capability.Fetch(context.Background(), base.String())
 	if err != nil {
-		return Result{}, false
+		return nil
 	}
+	var out []Result
 	n := 0
 	for i := range doc.Services {
 		svc := &doc.Services[i]
+		if doc.NotAnswered(svc) {
+			out = append(out, Result{Name: "declared checks", Status: Warn, Detail: text(svc.NotAnsweredCheckLine())})
+			continue
+		}
 		if doc.ServiceRules(svc) != nil {
 			continue
 		}
@@ -63,10 +72,10 @@ func declaredCount(base *url.URL) (Result, bool) {
 			}
 		}
 	}
-	if n == 0 {
-		return Result{}, false
+	if n > 0 {
+		out = append(out, Result{Name: "declared checks", Status: Skip, Detail: fmt.Sprintf("%d declared checks: run them with --sign-in", n)})
 	}
-	return Result{Name: "declared checks", Status: Skip, Detail: fmt.Sprintf("%d declared checks: run them with --sign-in", n)}, true
+	return out
 }
 
 // text is s as the doctor prints it: what a descriptor or a check's answer
@@ -101,6 +110,12 @@ func (s *session) declaredChecks(ctx context.Context) []Result {
 	for i := range doc.Services {
 		svc := &doc.Services[i]
 		platform := doc.Platform(svc)
+		// A platform service that did not answer fails the run, as one of
+		// its checks that fails would: its checks could not run (R.C28).
+		if doc.NotAnswered(svc) {
+			out = append(out, Result{Name: "declared checks", Status: Fail, Detail: text(svc.NotAnsweredCheckLine())})
+			continue
+		}
 		// An addon's failure is a warning at most.
 		counted := func(r Result) Result {
 			if !platform && r.Status == Fail {

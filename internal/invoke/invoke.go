@@ -55,6 +55,13 @@ func Run(service string, args []string) int {
 		return code
 	}
 	svc := doc.Service(service)
+	// A platform service that did not answer (R.C28): what it offers can't
+	// be found out now, so whatever the line names of it is answered so, and
+	// not as a command not offered. Nothing is sent.
+	if svc != nil && doc.NotAnswered(svc) {
+		errf("%s", svc.NotAnsweredLine())
+		return exitcode.Undetermined
+	}
 
 	// The line is read by the command it names, so the command is found
 	// while the line is read: among the service's commands, the longest name
@@ -376,6 +383,12 @@ func Require(args []string) int {
 	}
 	if svc == nil {
 		return notOffered(doc, base, service, words)
+	}
+	// A platform service that did not answer: whether it offers the command
+	// can't be found out now (R.C28).
+	if doc.NotAnswered(svc) {
+		errf("%s", svc.NotAnsweredLine())
+		return exitcode.Undetermined
 	}
 	// A service zae runs no command of is not offered, whatever it declares.
 	if rule := doc.ServiceRules(svc); rule != nil {

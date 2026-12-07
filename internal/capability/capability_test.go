@@ -580,3 +580,34 @@ func TestRC23TheRulesOfASecretAndOfARead(t *testing.T) {
 		}
 	}
 }
+
+// R.C28: the document says of a platform service that it did not answer, and
+// why; zae reads it so for a platform service of a document of version 2
+// alone. A service without answered, as every service of a portal-api before
+// R.C28 is, answered; and so did one with answered true.
+func TestRC28TheDocumentSaysWhichPlatformServiceDidNotAnswer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"capabilityVersion": 2, "services": [
+		  {"service": "catalog", "kind": "platform", "answered": false, "why": "no answer"},
+		  {"service": "search", "kind": "platform", "answered": false, "why": "left out"},
+		  {"capabilityVersion": 2, "service": "portal", "kind": "platform", "base": "/api/portal", "commands": []},
+		  {"capabilityVersion": 2, "service": "media", "kind": "platform", "base": "/api/media", "answered": true},
+		  {"capabilityVersion": 2, "service": "sample", "kind": "addon", "answered": false, "why": "no answer"}]}`)
+	}))
+	defer srv.Close()
+	doc, err := Fetch(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"catalog": true, "search": true, "portal": false, "media": false, "sample": false} {
+		if got := doc.NotAnswered(doc.Service(name)); got != want {
+			t.Errorf("%s: not answered %v, want %v", name, got, want)
+		}
+	}
+	if got := doc.Service("catalog").NotAnsweredLine(); got != "catalog did not answer the platform, so its commands can't run now; nothing was sent" {
+		t.Errorf("the line: %q", got)
+	}
+	if got := doc.Service("search").NotAnsweredCheckLine(); got != "search: its descriptor was left out, so its declared checks did not run" {
+		t.Errorf("the doctor's line: %q", got)
+	}
+}

@@ -385,6 +385,54 @@ type Descriptor struct {
 	Commands []Command `json:"commands"`
 	Checks   []Check   `json:"checks"`
 	Topics   []string  `json:"topics"`
+	// Answered is false where portal-api names a platform service it could
+	// take no descriptor of (R.C28), and Why says why: "no answer", or "left
+	// out" where its descriptor broke a rule. A service that answered carries
+	// neither, as every service of a portal-api before R.C28 does.
+	Answered *bool  `json:"answered,omitempty"`
+	Why      string `json:"why,omitempty"`
+}
+
+// NotAnswered reports whether the document names the service as a platform
+// service that did not answer (R.C28): its commands can't run now, and its
+// checks did not run. Only a service the document marks platform is named
+// so; a name the document holds twice is nobody's, and is answered as such
+// (ServiceRules).
+func (d *Document) NotAnswered(s *Descriptor) bool {
+	if !d.Platform(s) || s.Answered == nil || *s.Answered {
+		return false
+	}
+	twice := 0
+	for i := range d.Services {
+		if d.Services[i].Service == s.Service {
+			twice++
+		}
+	}
+	return twice == 1
+}
+
+// LeftOut reports whether a service named as not answered was left out by
+// the platform for a rule its descriptor broke, rather than not read.
+func (s *Descriptor) LeftOut() bool { return s.Why == "left out" }
+
+// NotAnsweredLine is the line for a command of a service the document names
+// as not answered, without the "zae: " every line of zae's starts with. What
+// it names comes from the document, so whoever prints it writes control
+// characters as spaces.
+func (s *Descriptor) NotAnsweredLine() string {
+	if s.LeftOut() {
+		return fmt.Sprintf("the platform left %s's descriptor out, so its commands can't run; portal-api's log says why; nothing was sent", s.Service)
+	}
+	return fmt.Sprintf("%s did not answer the platform, so its commands can't run now; nothing was sent", s.Service)
+}
+
+// NotAnsweredCheckLine is the doctor's line for a service the document names
+// as not answered: its declared checks did not run.
+func (s *Descriptor) NotAnsweredCheckLine() string {
+	if s.LeftOut() {
+		return fmt.Sprintf("%s: its descriptor was left out, so its declared checks did not run", s.Service)
+	}
+	return fmt.Sprintf("%s: did not answer, so its declared checks did not run", s.Service)
 }
 
 // Auth is how a CLI signs in to this instance. zae cannot guess either half:

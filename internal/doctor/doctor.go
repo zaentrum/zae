@@ -135,9 +135,7 @@ func Run(args []string, version string) int {
 	if !*signIn {
 		// Outside-in and without a sign-in, the doctor says how many checks
 		// the services declare, and runs none.
-		if r, ok := declaredCount(base); ok {
-			results = append(results, r)
-		}
+		results = append(results, declaredCount(base)...)
 	}
 	list(results)
 	if *signIn {

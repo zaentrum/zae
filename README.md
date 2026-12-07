@@ -137,6 +137,11 @@ holds every command to the rules whoever wrote the document:
 - A command is not run, with nothing sent and no file read, where an addon
   names a base, a path can leave its service, a file or a secret input has a
   default, or two services share a name or a proxy key.
+- **A platform service that did not answer** is named so in the document
+  (`"answered": false`, and `why`, `no answer` or `left out`): a command of
+  it, and `zae require` of it, says so and exits `4`, sending nothing — what
+  it offers can't be found out now, which is not "not offered". A document
+  without `answered`, as an older portal-api writes, is read as before.
 - **A secret goes into a body, and nowhere else.** A command that would put
   one into a path or a query is not run, and what a service says back is
   printed without it.
@@ -219,8 +224,11 @@ shows the last one, and `zae platform verify` asks for one now.
   address. A 2xx passes;
   `{"status": "ok|warn|fail", "detail": "…"}` says which. A check for admins
   is skipped for an account that is none. A platform service's failure fails
-  the run; an addon's is a warning at most. Without `--sign-in`, doctor says
-  how many it would run and runs none.
+  the run; an addon's is a warning at most. So does a platform service the
+  instance names as not answered (`"answered": false`), whose checks could
+  not run: *catalog: did not answer, so its declared checks did not run*.
+  Without `--sign-in`, doctor says how many it would run, prints that line
+  as a warning, and runs none.
 - **Data-independent, read-only, bounded.** An empty instance passes: a check
   that needs a title, a person or a package the instance does not have is a
   skip. Every request is a read — GETs, the sign-in's two posts, one GraphQL
@@ -766,7 +774,7 @@ last two demand opposite reactions. They are stable and part of the contract.
 | `1` | ran; the instance returned an error (its message is on stderr) — or the question was answered no, or the command breaks a rule and was not run | handle it |
 | `2` | usage — malformed invocation, missing `--url`, a placeholder not supplied, a command that asks with no terminal and no `--yes` | fix the script |
 | `3` | **not offered** — discovery answered and this instance declares no such service or command | branch: the addon is absent or the command was renamed |
-| `4` | **undetermined** — discovery unreachable, or the instance predates it; a call not answered in time; a `--wait` whose time is up | retry / alert; **never** conclude the command is gone |
+| `4` | **undetermined** — discovery unreachable, or the instance predates it; a platform service the instance names as not answered; a call not answered in time; a `--wait` whose time is up | retry / alert; **never** conclude the command is gone |
 | `5` | declared, but the instance refused (401/403) | authenticate — see below |
 | `6` | the instance speaks a newer capability schema than this binary, or declares this command in one | upgrade `zae` |
 
