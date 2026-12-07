@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"text/tabwriter"
 
 	"github.com/zaentrum/zae/internal/exitcode"
 	"github.com/zaentrum/zae/internal/instance"
@@ -45,7 +46,32 @@ type installResult struct {
 	// DryRun is the portal saying it only checked. A pointer: a portal-api
 	// that predates the check sends no such field — and installed.
 	DryRun *bool `json:"dryRun"`
+	// Adds is what the addon adds to the apps, each contribution in the
+	// portal's words; a portal-api older than approval sends none.
+	// ContributionsNote says a section of a schema the platform doesn't know
+	// was set aside.
+	Adds              []appContribution `json:"adds"`
+	ContributionsNote string            `json:"contributionsNote"`
 }
+
+// appContribution is one thing an addon adds to the apps, as the portal's
+// check lists it (chapter 19, 19.4.3): where it goes and what the addon is
+// handed for it, in words, its title — a page for one thing has none — and
+// whether it waits for an admin's approval.
+type appContribution struct {
+	Key    string   `json:"key"`
+	Where  string   `json:"where"`
+	Title  string   `json:"title"`
+	Handed []string `json:"handed"`
+	Waits  bool     `json:"waits"`
+}
+
+// The words of zae over the list and for a contribution that waits (chapter
+// 19, 19.13).
+const (
+	addsToTheApps    = "adds to the apps"
+	waitsForApproval = "waits for your approval"
+)
 
 // isAddress tells an addon's address from a chart reference: http:// is an
 // address — charts are fetched over https only, and a link to a chart archive
@@ -92,7 +118,12 @@ var addressOnly = []string{"dry-run", "space", "replace-address", "json"}
 
 // addAddress checks what adding the addon at addr would do, shows it, asks,
 // and installs — or, with --dry-run, stops after the check.
-func addAddress(s *session, base, raw string, set map[string]bool, space string, dryRun, replace, yes, asJSON bool) int {
+//
+// Answering yes approves what the check listed of what the addon adds to the
+// apps, as confirming the install in the portal does. --yes answers without
+// anyone reading it, so it approves only with --approve-contributions; without
+// it the addon is installed and its contributions wait.
+func addAddress(s *session, base, raw string, set map[string]bool, space string, dryRun, replace, yes, approve, asJSON bool) int {
 	for _, f := range chartOnly {
 		if set[f] {
 			return usageErr("--%s describes a chart; %s is an addon's address, and the addon is what it serves", f, raw)
@@ -122,7 +153,8 @@ func addAddress(s *session, base, raw string, set map[string]bool, space string,
 		fmt.Fprintln(stdout, strings.TrimSpace(string(rawCheck)))
 		return exitcode.OK
 	}
-	renderCheck(stdout, chk, addr)
+	approving := approve || !yes
+	renderCheck(stdout, chk, addr, !approving)
 	moving := chk.PreviousAddress != ""
 	verb := "install"
 	switch {
@@ -161,6 +193,9 @@ func addAddress(s *session, base, raw string, set map[string]bool, space string,
 	}
 	if moving {
 		body["replaceAddress"] = true
+	}
+	if approving && len(chk.Adds) > 0 {
+		body["approveContributions"] = true
 	}
 	return installAddress(s, c, base, chk.Key, body)
 }
@@ -213,6 +248,7 @@ func installAddress(s *session, c *client, base, key string, body map[string]any
 		done = "refreshed"
 	}
 	fmt.Fprintf(stdout, "%s %s: %s\n", done, printable(res.Key), summarise(&res))
+	renderWaiting(stdout, res.Adds)
 	return exitcode.OK
 }
 
@@ -265,6 +301,8 @@ func refresh(args []string) int {
 	if !*yes && !canAsk() {
 		return usageErr("stdin is not a terminal, so zae will not ask before refreshing — add --yes")
 	}
+	// A refresh approves nothing: what the addon adds to the apps anew, moves
+	// to another slot or hands more waits for an admin's approval.
 	c := newClient(base)
 	row, _, err := findListed(s.ctx, c, name)
 	switch {
@@ -288,7 +326,7 @@ func refresh(args []string) int {
 	if chk == nil {
 		return code
 	}
-	renderCheck(stdout, chk, row.ProxyURL)
+	renderCheck(stdout, chk, row.ProxyURL, true)
 	if row.RefreshAvailable {
 		label(stdout, "manifest", "changed — the addon serves a different one than the one installed")
 	} else {
@@ -354,9 +392,10 @@ func summarise(r *installResult) string {
 }
 
 // renderCheck prints what installing the addon at addr does: who it is,
-// whether it is new, refreshed or moved, what it creates, what it runs, and
-// what it still needs set up.
-func renderCheck(w io.Writer, r *installResult, addr string) {
+// whether it is new, refreshed or moved, what it creates, what it adds to the
+// apps, what it runs, and what it still needs set up. showWaits marks what
+// would wait for approval, where the install will not approve it.
+func renderCheck(w io.Writer, r *installResult, addr string, showWaits bool) {
 	title := printable(r.App.Title)
 	if title == "" || title == r.Key {
 		title = ""
@@ -381,10 +420,59 @@ func renderCheck(w io.Writer, r *installResult, addr string) {
 			printable(r.PreviousAddress), printable(r.Key), addr))
 	}
 	label(w, "creates", summarise(r))
+	renderAdds(w, r, showWaits)
 	renderComponents(w, r.Components)
 	if r.Setup != nil {
 		renderSetup(w, r.Setup, nil)
 	}
+}
+
+// renderAdds prints what the addon adds to the apps: each contribution,
+// where it goes, its title and what the addon is handed for it, in the
+// portal's words — or the sentence that says the section was set aside.
+// Nothing for an addon that adds nothing, or a portal-api older than
+// approval.
+func renderAdds(w io.Writer, r *installResult, showWaits bool) {
+	if r.ContributionsNote != "" {
+		fmt.Fprintf(w, "  %s  %s\n", addsToTheApps, printable(r.ContributionsNote))
+	}
+	if len(r.Adds) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "  "+addsToTheApps)
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, c := range r.Adds {
+		handed := make([]string, 0, len(c.Handed))
+		for _, h := range c.Handed {
+			handed = append(handed, printable(h))
+		}
+		waits := ""
+		if showWaits && c.Waits {
+			waits = waitsForApproval
+		}
+		row(tw, printable(c.Where), printable(dash(c.Title)), strings.Join(handed, " · "), waits)
+	}
+	tw.Flush()
+}
+
+// renderWaiting prints, after an install or a refresh, what of the addon's
+// contributions waits for an admin's approval.
+func renderWaiting(w io.Writer, adds []appContribution) {
+	var waiting []appContribution
+	for _, c := range adds {
+		if c.Waits {
+			waiting = append(waiting, c)
+		}
+	}
+	if len(waiting) == 0 {
+		return
+	}
+	fmt.Fprintln(w, "  "+waitsForApproval)
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	for _, c := range waiting {
+		row(tw, printable(c.Where), printable(dash(c.Title)))
+	}
+	tw.Flush()
 }
 
 // note prints a remark on stderr.

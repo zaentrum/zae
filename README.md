@@ -359,6 +359,16 @@ installed sample: 1 tile, 1 slot row, 2 CLI commands, 1 container
   with `--replace-address`: the portal's proxy then sends every request for
   it, with its caller's token, to the new address. Without the flag zae stops
   before writing.
+- **What it adds to the apps is approved by answering yes.** The check lists
+  each contribution under `adds to the apps`: where it goes, its title and
+  what the addon is handed for it, in the portal's words. Answering yes sends
+  `approveContributions`, as confirming the install in the portal does.
+  `--yes` approves only with `--approve-contributions`; without it the addon is
+  installed, the check marks each contribution `waits for your approval`, and
+  zae lists after the install what waits. `refresh` approves nothing: what is
+  new, moved or handed more waits, and what was approved stays.
+  `--approve-contributions` with a chart is a usage error: a chart's plan
+  holds no manifest.
 - **`--space`** picks the launchpad space its tiles go to, unless the addon
   brings its own; a space the launchpad does not have is exit `3`, naming the
   ones it has. The portal keeps no record of the space an addon was added to,

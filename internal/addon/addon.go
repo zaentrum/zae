@@ -60,7 +60,7 @@ Usage:
       [--set-secret path[=value]]… [--set-secret-file path=FILE]… [--secret-values FILE|-]
       [--secret-ref path=name[/key]]… [--yes] [--wait] [--timeout 5m]
   zae addon add http://<service> --url https://… [--space S] [--replace-address]
-      [--dry-run [--json]] [--yes]
+      [--dry-run [--json]] [--yes [--approve-contributions]]
   zae addon list --url https://… [--json]
   zae addon status <name> --url https://… [--json]
   zae addon upgrade <name> --url https://… [--version V | --chart REF] [--digest sha256:…]
@@ -84,6 +84,12 @@ address moves only with --replace-address: the portal's proxy then sends its
 requests, with their callers' tokens, to the new one. refresh reads the
 manifest of such an addon again, after it was redeployed. The platform
 neither deploys nor deletes these addons' containers.
+
+The check lists what the addon adds to the apps: where each contribution
+goes, its title, and what the addon is handed for it. Answering yes approves
+it; --yes approves it only with --approve-contributions, and without that it
+waits for an admin's approval. refresh approves nothing: what is new, moved
+to another place or handed more waits, and what was approved stays.
 
 Values: --values is one JSON object (a file, or - for stdin); --set path=value
 sets one value, JSON when it parses as JSON and a string otherwise
@@ -274,6 +280,7 @@ func add(args []string) int {
 	dryRun := fs.Bool("dry-run", false, "an addon's address: show what adding it would do, and write nothing")
 	space := fs.String("space", "", "an addon's address: the launchpad space its tiles go to, unless it brings its own (default: the first space)")
 	replace := fs.Bool("replace-address", false, "an addon's address: move an addon installed from another address to this one")
+	approve := fs.Bool("approve-contributions", false, "an addon's address: with --yes, approve what it adds to the apps, as answering yes does")
 	asJSON := fs.Bool("json", false, "with --dry-run: print the portal's answer as JSON")
 	pos, code, ok := parse(fs, args)
 	if !ok {
@@ -288,7 +295,10 @@ func add(args []string) int {
 	}
 	set := visited(fs)
 	if isAddress(pos[0]) {
-		return addAddress(s, base, pos[0], set, *space, *dryRun, *replace, *yes, *asJSON)
+		return addAddress(s, base, pos[0], set, *space, *dryRun, *replace, *yes, *approve, *asJSON)
+	}
+	if set["approve-contributions"] {
+		return usageErr("--approve-contributions applies to an addon added by its address (http://<service>): a chart's plan holds no manifest, so it lists nothing the addon adds to the apps")
 	}
 	for _, f := range addressOnly {
 		if set[f] {

@@ -25,6 +25,14 @@ type served struct {
 	workload                string
 	setup                   map[string]any // the manifest's setup, nil for none
 	ownSpace                bool           // the manifest brings a launchpad space
+	adds                    []fakeAdd      // what the manifest adds to the apps
+	note                    string         // the check's sentence for a section set aside
+}
+
+// fakeAdd is one thing a manifest adds to the apps, in the portal's words.
+type fakeAdd struct {
+	key, slot, where, title string
+	handed                  []string
 }
 
 // recorded is an addon the portal holds: added by its address, or — chart set
@@ -36,6 +44,7 @@ type recorded struct {
 	setup                        map[string]any
 	chart                        string
 	installedAt, refreshedAt     time.Time
+	approved                     map[string]string // contribution → the slot it was approved in
 }
 
 // fakeAddresses is portal-api's address-addon API in miniature: the check and
@@ -186,10 +195,11 @@ func (f *fakeAddresses) one(w http.ResponseWriter, r *http.Request) {
 // install is POST /api/portal/addons, check and install both.
 func (f *fakeAddresses) install(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		ProxyURL       string `json:"proxyUrl"`
-		Space          string `json:"space"`
-		DryRun         bool   `json:"dryRun"`
-		ReplaceAddress bool   `json:"replaceAddress"`
+		ProxyURL             string `json:"proxyUrl"`
+		Space                string `json:"space"`
+		DryRun               bool   `json:"dryRun"`
+		ReplaceAddress       bool   `json:"replaceAddress"`
+		ApproveContributions bool   `json:"approveContributions"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ProxyURL == "" {
 		http.Error(w, "proxyUrl is required (the addon's in-cluster address, e.g. http://example)", http.StatusBadRequest)
@@ -229,11 +239,28 @@ func (f *fakeAddresses) install(w http.ResponseWriter, r *http.Request) {
 	if !f.oldPortal {
 		out["dryRun"] = dry
 	}
+	// What it adds to the apps: approved with approveContributions, else
+	// where it was approved before in the same slot; else it waits.
+	approved := map[string]string{}
+	if !f.oldPortal {
+		adds := []any{}
+		for _, c := range m.adds {
+			waits := !body.ApproveContributions && (existing == nil || existing.approved[c.key] != c.slot)
+			if !waits {
+				approved[c.key] = c.slot
+			}
+			adds = append(adds, map[string]any{"key": c.key, "slot": c.slot, "where": c.where, "title": c.title, "handed": c.handed, "waits": waits})
+		}
+		out["adds"], out["contributions"] = adds, len(m.adds)
+		if m.note != "" {
+			out["contributionsNote"] = m.note
+		}
+	}
 	if !dry {
 		f.installs++
 		now := time.Date(2026, 10, 3, 12, 0, 0, 0, time.UTC)
 		rec := &recorded{key: m.service, address: body.ProxyURL, title: m.title, version: m.version, tiles: m.tiles,
-			slots: m.slots, workload: m.workload, setup: m.setup, installedAt: now, refreshedAt: now}
+			slots: m.slots, workload: m.workload, setup: m.setup, installedAt: now, refreshedAt: now, approved: approved}
 		if existing != nil {
 			rec.installedAt = existing.installedAt
 		}
