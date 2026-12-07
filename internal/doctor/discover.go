@@ -17,8 +17,16 @@ func checkDiscovery(base fmt.Stringer) Result {
 	doc, err := capability.Fetch(context.Background(), base.String())
 	switch {
 	case err == nil:
+		// A platform service the document names as not answered declares
+		// nothing now (R.C28): it has a line of its own, and is not counted.
+		n := 0
+		for i := range doc.Services {
+			if !doc.NotAnswered(&doc.Services[i]) {
+				n++
+			}
+		}
 		return Result{Name: "capability discovery", Status: OK,
-			Detail: fmt.Sprintf("%d service(s) declare capabilities (schema v%d)", len(doc.Services), doc.CapabilityVersion)}
+			Detail: fmt.Sprintf("%d service(s) declare capabilities (schema v%d)", n, doc.CapabilityVersion)}
 	case errors.Is(err, capability.ErrSchema):
 		return Result{Name: "capability discovery", Status: Warn, Detail: err.Error(), Fix: "upgrade zae"}
 	case errors.Is(err, capability.ErrUnsupported):

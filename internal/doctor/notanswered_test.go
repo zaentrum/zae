@@ -2,6 +2,7 @@ package doctor
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -93,6 +94,27 @@ func TestRC28DiscoverNamesAPlatformServiceThatDidNotAnswer(t *testing.T) {
 		out := captureStdout(t, func() { code = Discover([]string{"--url", w.srv.URL}) })
 		if code != 0 || !strings.Contains(out, want) || !strings.Contains(out, "check: registry") {
 			t.Errorf("%s: discover names it and says so: %d %q", why, code, out)
+		}
+	}
+}
+
+// R.C28: the doctor's line of capability discovery counts the services that
+// declare capabilities: not a platform service the document names as not
+// answered, which declares nothing now and has a line of its own.
+func TestRC28DiscoveryCountsNoServiceNamedAsNotAnswered(t *testing.T) {
+	w := newWorld(t)
+	base, err := url.Parse(w.srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for doc, want := range map[string]string{
+		notAnsweredDoc("no answer"): "2 service(s) declare capabilities (schema v2)",
+		notAnsweredDoc("left out"):  "2 service(s) declare capabilities (schema v2)",
+		declaredDoc:                 "2 service(s) declare capabilities (schema v2)",
+	} {
+		w.declares(doc, nil)
+		if r := checkDiscovery(base); r.Status != OK || r.Detail != want {
+			t.Errorf("want %q, got %v %q", want, r.Status, r.Detail)
 		}
 	}
 }
