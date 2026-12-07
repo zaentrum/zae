@@ -401,12 +401,14 @@ func TestRC23ACommandThatChangesSomethingShowsItsPlanAndAsks(t *testing.T) {
 
 // R.C23: without a terminal to ask on, a command that asks needs --yes, and
 // exits 2 before anything is sent — and before a secret or a file is read.
+// The line names the command as it is typed, not its summary, which reads
+// badly in that sentence (the owner, 2026-12-07).
 func TestRC23ACommandThatAsksWithNoTerminalNeedsYes(t *testing.T) {
 	f := instanceOf(t, document(platform("portal", "/api/portal", people)))
 	opened := filesOpened(t)
 	piped(t, "y\n")
 	code, out, errs := f.zae(t, "portal", "people", "remove", "mia")
-	want := "zae: usage: stdin is not a terminal, so zae will not ask before removes a person and what they kept — add --yes"
+	want := "zae: usage: stdin is not a terminal, so zae will not ask before zae portal people remove — add --yes"
 	if code != exitcode.Usage || strings.TrimSpace(errs) != want || out != "" {
 		t.Errorf("want exit 2 and the line that asks for --yes, got %d %q %q", code, out, errs)
 	}

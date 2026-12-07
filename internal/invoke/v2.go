@@ -38,7 +38,7 @@ func (r *run) version2() int {
 	}
 	asks := r.cmd.Confirm != nil && !own.yes
 	if asks && !stdinIsTerminal() {
-		errf("usage: stdin is not a terminal, so zae will not ask before %s — add --yes", r.doing())
+		errf("usage: stdin is not a terminal, so zae will not ask before zae %s — add --yes", r.name())
 		return exitcode.Usage
 	}
 
@@ -103,14 +103,6 @@ func (r *run) version2() int {
 // spec is the command's own call, as it is declared.
 func (r *run) spec() spec {
 	return spec{method: r.cmd.Method, path: r.cmd.Path, body: r.cmd.Body}
-}
-
-// doing is what the command does, in its descriptor's own words.
-func (r *run) doing() string {
-	if s := strings.TrimSpace(r.cmd.Summary); s != "" {
-		return s
-	}
-	return "running " + r.name()
 }
 
 // ownFlagsFit holds zae's own flags to the command: each is taken only where
