@@ -60,22 +60,33 @@ type installResult struct {
 
 // appContribution is one thing an addon adds to the apps, as the portal's
 // check lists it (chapter 19, 19.4.3): where it goes and what the addon is
-// handed for it, in words, its title — a page for one thing has none — and
-// whether it waits for an admin's approval.
+// handed for it, in words, its title — a page for one thing has none — its
+// role, user or admin, and whether it waits for an admin's approval.
 type appContribution struct {
 	Key    string   `json:"key"`
 	Where  string   `json:"where"`
 	Title  string   `json:"title"`
 	Handed []string `json:"handed"`
+	Role   string   `json:"role"`
 	Waits  bool     `json:"waits"`
 }
 
-// The words of zae over the list and for a contribution that waits (chapter
-// 19, 19.13).
+// The words of zae over the list, beside a contribution for the admins, and
+// for one that waits (chapter 19, 19.13).
 const (
 	addsToTheApps    = "adds to the apps"
+	adminsOnly       = "admins only"
 	waitsForApproval = "waits for your approval"
 )
+
+// only is what the plan writes beside a contribution of a role: "admins
+// only" for the admins, so the role an admin approves is one they were shown.
+func (c appContribution) only() string {
+	if c.Role == "admin" {
+		return adminsOnly
+	}
+	return ""
+}
 
 // isAddress tells an addon's address from a chart reference: http:// is an
 // address — charts are fetched over https only, and a link to a chart archive
@@ -434,8 +445,9 @@ func renderCheck(w io.Writer, r *installResult, addr string, showWaits bool) {
 }
 
 // renderAdds prints what the addon adds to the apps: each contribution,
-// where it goes, its title and what the addon is handed for it, in the
-// portal's words — or the sentence that says the section was set aside.
+// where it goes, its title, what the addon is handed for it, in the portal's
+// words, and "admins only" for one for the admins — or the sentence that says
+// the section was set aside.
 // Nothing for an addon that adds nothing, or a portal-api older than
 // approval.
 func renderAdds(w io.Writer, r *installResult, showWaits bool) {
@@ -456,7 +468,7 @@ func renderAdds(w io.Writer, r *installResult, showWaits bool) {
 		if showWaits && c.Waits {
 			waits = waitsForApproval
 		}
-		row(tw, printable(c.Where), printable(dash(c.Title)), strings.Join(handed, " · "), waits)
+		row(tw, printable(c.Where), printable(dash(c.Title)), strings.Join(handed, " · "), c.only(), waits)
 	}
 	tw.Flush()
 }
@@ -476,7 +488,7 @@ func renderWaiting(w io.Writer, adds []appContribution) {
 	fmt.Fprintln(w, "  "+waitsForApproval)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for _, c := range waiting {
-		row(tw, printable(c.Where), printable(dash(c.Title)))
+		row(tw, printable(c.Where), printable(dash(c.Title)), c.only())
 	}
 	tw.Flush()
 }

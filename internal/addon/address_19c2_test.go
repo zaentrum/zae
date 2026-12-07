@@ -176,3 +176,26 @@ func TestRC19C2AnApprovalNamesTheManifestThePlanListed(t *testing.T) {
 		t.Fatalf("an addon that changed since the plan: want 1 with the portal's words and nothing installed, got %d\n%s\n%s", code, out, errs)
 	}
 }
+
+// 19.C2: the plan writes "admins only" beside a contribution only the admins
+// are answered, so the role an admin approves is one they were shown; and so
+// does the list of what waits.
+func TestRC19C2ThePlanSaysWhatIsForTheAdminsOnly(t *testing.T) {
+	f, srv := newAddresses(t)
+	asked := fakeAdd{key: "asked", slot: "title.section", where: "a section on a title's page", title: "who asked", role: "admin",
+		handed: []string{"the title a person has open", "who the person is"}}
+	serveRequests(f, requestsFind, asked)
+	code, out, errs := run(t, "", false, "add", "http://sample-addon", "--url", srv.URL, "--yes")
+	if code != exitcode.OK {
+		t.Fatalf("add: %d %s", code, errs)
+	}
+	plan := out[:strings.Index(out, "installed sample")]
+	if !regexpLine(plan, `^    a section on a title's page\s+who asked\s+the title a person has open \x{00b7} who the person is\s+admins only\s+waits for your approval$`) ||
+		regexpLine(plan, `^    a group in search.*admins only`) {
+		t.Errorf("the plan says what is for the admins only, and only that:\n%s", plan)
+	}
+	after := out[strings.Index(out, "installed sample"):]
+	if !regexpLine(after, `^    a section on a title's page\s+who asked\s+admins only$`) {
+		t.Errorf("what waits says it too:\n%s", after)
+	}
+}

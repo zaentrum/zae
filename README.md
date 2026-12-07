@@ -361,7 +361,8 @@ installed sample: 1 tile, 1 slot row, 2 CLI commands, 1 container
   before writing.
 - **What it adds to the apps is approved by answering yes.** The check lists
   each contribution under `adds to the apps`: where it goes, its title and
-  what the addon is handed for it, in the portal's words. Answering yes sends
+  what the addon is handed for it, in the portal's words, and `admins only`
+  beside one only the admins are answered. Answering yes sends
   `approveContributions`, as confirming the install in the portal does, with
   the hash of the manifest the check read: an addon that changed since the
   check is refused, nothing is approved, and zae exits `1` with the portal's

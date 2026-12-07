@@ -32,8 +32,8 @@ type served struct {
 
 // fakeAdd is one thing a manifest adds to the apps, in the portal's words.
 type fakeAdd struct {
-	key, slot, where, title string
-	handed                  []string
+	key, slot, where, title, role string
+	handed                        []string
 }
 
 // recorded is an addon the portal holds: added by its address, or — chart set
@@ -263,7 +263,11 @@ func (f *fakeAddresses) install(w http.ResponseWriter, r *http.Request) {
 			if !waits {
 				approved[c.key] = c.slot
 			}
-			adds = append(adds, map[string]any{"key": c.key, "slot": c.slot, "where": c.where, "title": c.title, "handed": c.handed, "waits": waits})
+			role := c.role
+			if role == "" {
+				role = "user"
+			}
+			adds = append(adds, map[string]any{"key": c.key, "slot": c.slot, "where": c.where, "title": c.title, "handed": c.handed, "role": role, "waits": waits})
 		}
 		out["adds"], out["contributions"], out["manifestSha256"] = adds, len(m.adds), hash
 		if m.note != "" {
