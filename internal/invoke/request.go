@@ -415,6 +415,38 @@ var (
 	errNotFound = errors.New("answered 404")
 )
 
+// errNotFoundSaid: 404 with the service's own sentence — what it says is
+// missing, such as a key it doesn't have — and not a route's 404, which says
+// nothing. It is errNotFound, so the surface is asked again all the same.
+type errNotFoundSaid struct{ refused errRefused }
+
+func (e *errNotFoundSaid) Error() string        { return e.refused.Error() }
+func (e *errNotFoundSaid) Is(target error) bool { return target == errNotFound }
+
+// notFoundSentence is the sentence a 404 carries, if it carries one: the
+// error, the message or the detail of a JSON answer, or a text — never a
+// page, nothing at all, or a router's own "404 page not found", which is
+// what a route the service doesn't serve answers.
+func notFoundSentence(raw []byte, contentType string) (string, bool) {
+	if v, err := parseJSON(raw); err == nil {
+		for _, name := range []string{"error", "message", "detail"} {
+			if s, ok := at(v, name).(string); ok && strings.TrimSpace(s) != "" {
+				return s, true
+			}
+		}
+		return "", false
+	}
+	said := strings.TrimSpace(string(raw))
+	media, _, _ := strings.Cut(strings.ToLower(contentType), ";")
+	switch {
+	case said == "", said == "404 page not found":
+		return "", false
+	case strings.TrimSpace(media) == "text/html", strings.HasPrefix(said, "<"):
+		return "", false
+	}
+	return string(raw), true
+}
+
 // errForbidden: 401 or 403.
 type errForbidden struct{ status int }
 
@@ -565,6 +597,10 @@ func (c *caller) open(ctx context.Context, cl *call, accept string) (*http.Respo
 	case s == http.StatusUnauthorized || s == http.StatusForbidden:
 		return nil, &errForbidden{status: s}
 	case s == http.StatusNotFound:
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		if said, ok := notFoundSentence(raw, resp.Header.Get("Content-Type")); ok {
+			return nil, &errNotFoundSaid{refused: errRefused{status: s, said: said}}
+		}
 		return nil, errNotFound
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

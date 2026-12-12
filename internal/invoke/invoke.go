@@ -270,6 +270,13 @@ func (r *run) failed(err error, cl *call) int {
 				return exitcode.NotOffered
 			}
 		}
+		// Still declared, and the service said what is missing: its
+		// sentence, as a refusal's.
+		var said *errNotFoundSaid
+		if errors.As(err, &said) {
+			errf("failed: %s: %s", r.name(), said.refused.line(r.said))
+			return exitcode.Failed
+		}
 		at := ""
 		if cl != nil {
 			if u, err := r.c.t.url(cl.path); err == nil {

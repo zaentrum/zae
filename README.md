@@ -805,7 +805,10 @@ zae: undetermined: cannot reach capability discovery on https://… (dial tcp �
 with nothing on stdout, so a script checks its prerequisites up front instead
 of failing halfway through. A 404 while *executing* re-discovers once and
 reclassifies (`3` if the command is now gone), so a stale view never surfaces
-as an inexplicable server error.
+as an inexplicable server error. A command still declared whose 404 carries
+the service's own sentence, such as a key it doesn't have, prints that
+sentence and exits `1`, as a refusal does; a 404 that says nothing is the
+route the service doesn't serve: "is declared but … answered 404", `1`.
 
 **Authentication** is `zae login` — see below. `ZAE_TOKEN` still works and
 still wins, for service accounts and CI.
