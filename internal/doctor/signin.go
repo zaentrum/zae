@@ -165,8 +165,12 @@ func (s *session) borrow(ctx context.Context) (Result, bool) {
 	tok, err := instance.Token(ctx, s.base.String())
 	switch {
 	case err != nil:
-		return Result{Name: "sign-in", Status: Skip, Detail: "the stored session cannot be used: " + err.Error(),
-			Fix: "run zae login --url " + s.base.String() + ", or set " + UserEnv + " and " + PasswordEnv}, false
+		fix := "run zae login --url " + s.base.String() + ", or set " + UserEnv + " and " + PasswordEnv
+		var none *oidc.NoAnswerError
+		if errors.As(err, &none) {
+			fix = "run the doctor again once the identity provider answers"
+		}
+		return Result{Name: "sign-in", Status: Skip, Detail: "the stored session cannot be used: " + err.Error(), Fix: fix}, false
 	case tok == "":
 		return Result{Name: "sign-in", Status: Skip,
 			Detail: "no credentials, so the signed-in checks are skipped — set " + UserEnv + " and " + PasswordEnv +

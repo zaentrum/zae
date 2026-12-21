@@ -280,6 +280,26 @@ func TestNoCredentialsSkipsTheSignedInChecks(t *testing.T) {
 	}
 }
 
+// A stored session whose renewal gets no answer has not ended: the skip does
+// not send the person to sign in again, which would fail the same way.
+func TestARenewalWithoutAnAnswerIsNoReasonToSignInAgain(t *testing.T) {
+	w := newWorld(t)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	if err := creds.Put(w.srv.URL, creds.Entry{Issuer: gone.URL, ClientID: "zae", AccessToken: "stale",
+		RefreshToken: "r", Expiry: time.Now().Add(-time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	_, out, _ := doctor(t, "--url", w.srv.URL, "--sign-in")
+	if mark(out, "sign-in") != "-" || !strings.Contains(fixOf(out, "sign-in"), "once the identity provider answers") {
+		t.Errorf("want a skip that says to run it again:\n%s", out)
+	}
+	if strings.Contains(out, "zae login") {
+		t.Errorf("the session has not ended:\n%s", out)
+	}
+}
+
 // Without the environment, the session `zae login` stored is used — its
 // bearer, no login page. That session belongs to another client, whose
 // tokens chino-api may not accept: then that is a skip with the way out, not
