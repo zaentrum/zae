@@ -57,6 +57,11 @@ type fakePortal struct {
 
 	topology, events, bundle string
 
+	// onEvents runs on every read of the event tap: a follow's rounds.
+	// status, when it sets one, is what that read is answered with instead.
+	reads    int
+	status   int
+	onEvents func(p *fakePortal, n int)
 	// onList runs on every pods listing: a follow's rounds.
 	lists  int
 	onList func(p *fakePortal, n int)
@@ -86,7 +91,18 @@ func newPortal(t *testing.T) (*fakePortal, *httptest.Server) {
 	})
 	mux.HandleFunc("GET "+logsPath, p.log)
 	mux.HandleFunc("GET "+topologyPath, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, p.topology) })
-	mux.HandleFunc("GET "+eventsPath, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, p.events) })
+	mux.HandleFunc("GET "+eventsPath, func(w http.ResponseWriter, r *http.Request) {
+		p.reads++
+		p.status = 0
+		if p.onEvents != nil {
+			p.onEvents(p, p.reads)
+		}
+		if p.status != 0 {
+			http.Error(w, "not now", p.status)
+			return
+		}
+		fmt.Fprint(w, p.events)
+	})
 	mux.HandleFunc("GET "+bundlePath, func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, p.bundle) })
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p.mu.Lock()
@@ -292,7 +308,7 @@ func run(t *testing.T, args ...string) (code int, out, errs string) {
 	t.Helper()
 	var ob, eb bytes.Buffer
 	stdout, stderr = &ob, &eb
-	pollInterval = time.Millisecond
+	pollInterval, eventsInterval = time.Millisecond, time.Millisecond
 	notifySignals = func(c chan<- os.Signal) func() {
 		sigMu.Lock()
 		sigChannel = c
@@ -300,7 +316,7 @@ func run(t *testing.T, args ...string) (code int, out, errs string) {
 		return func() {}
 	}
 	defer func() {
-		stdout, stderr, pollInterval = os.Stdout, os.Stderr, 2*time.Second
+		stdout, stderr, pollInterval, eventsInterval = os.Stdout, os.Stderr, 2*time.Second, 4*time.Second
 		sigMu.Lock()
 		sigChannel = nil
 		sigMu.Unlock()
