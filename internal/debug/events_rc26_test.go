@@ -27,12 +27,12 @@ var shippedInterval = eventsInterval
 func TestRC26TopicsPrintsEachTopicWithItsConsumers(t *testing.T) {
 	p, srv := newPortal(t)
 	p.topology = `{"available":true,"brokers":["kafka:9092"],"topics":[
-	  {"topic":"platform.item.added","partitions":3,"consumers":["indexer","notifier"],"seen":12,"lastEvent":"2026-10-03T12:00:05Z"},
+	  {"topic":"platform.item.added","partitions":3,"consumers":["catalog","notifier"],"seen":12,"lastEvent":"2026-10-03T12:00:05Z"},
 	  {"topic":"platform.item.removed","partitions":1,"consumers":null,"seen":0}
-	],"groups":["indexer","notifier"]}`
+	],"groups":["catalog","notifier"]}`
 	code, out, errs := run(t, "events", "--url", srv.URL, "--topics")
 	want := "TOPIC                  PARTITIONS  CONSUMERS          SEEN  LAST\n" +
-		"platform.item.added    3           indexer, notifier  12    2026-10-03T12:00:05Z\n" +
+		"platform.item.added    3           catalog, notifier  12    2026-10-03T12:00:05Z\n" +
 		"platform.item.removed  1           -                  0     -\n"
 	if code != exitcode.OK || out != want {
 		t.Fatalf("want 0 and\n%s\ngot %d\n%s\n%s", want, code, out, errs)
