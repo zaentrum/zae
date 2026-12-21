@@ -8,7 +8,8 @@
 # GH_TOKEN and, outside a clone, GH_REPO.
 #
 # The release is a draft until every file is on it and reads back byte for byte.
-# A release that is public already is compared and never changed.
+# A release that is public already is compared and never changed. A tag with a
+# pre-release part (vX.Y.Z-rc.N) is published as a pre-release, never as latest.
 set -eu
 
 fail() {
@@ -23,6 +24,10 @@ case $tag in
   *[!0-9A-Za-z.+-]*) fail "not a release tag: $tag" ;;
   v[0-9]*) ;;
   *) fail "not a release tag: $tag" ;;
+esac
+case $tag in
+  *-*) prerelease=true ;;
+  *) prerelease=false ;;
 esac
 
 # The files of the release: what checksums.txt lists, and checksums.txt.
@@ -82,10 +87,11 @@ mine=$(printf '%s\n' "$all" | awk -v tag="$tag" '$1 == tag')
 
 if [ -z "$mine" ]; then
   gh release create "$tag" --draft --verify-tag --title "$tag" \
-    --notes-file "$dir/CHANGELOG.md"
+    --notes-file "$dir/CHANGELOG.md" --prerelease="$prerelease"
   draft=true
 else
   draft=$(echo "$mine" | awk '{ print $2 }')
+  marked=$(echo "$mine" | awk '{ print $3 }')
 fi
 
 if [ "$draft" != true ]; then
@@ -95,6 +101,9 @@ if [ "$draft" != true ]; then
     fail "release $tag is public already and its files are not the ones this run built and attested" \
       "($(printf '%s\n' "$found" | paste -s -d ';' -)). Nothing changed. A new build gives other bytes:" \
       "re-run only the failed jobs of the run that published it, or release a new version."
+  fi
+  if [ "$prerelease" = true ] && [ "$marked" != true ]; then
+    fail "release $tag holds these files but is not marked as a pre-release: gh release edit $tag --prerelease"
   fi
   echo "release $tag holds these files already: nothing published"
   exit 0
@@ -118,5 +127,15 @@ found=$(differences) || fail "could not read the release $tag: it stays a draft"
   fail "release $tag stays a draft, it does not hold what was uploaded" \
     "($(printf '%s\n' "$found" | paste -s -d ';' -))"
 
-gh release edit "$tag" --draft=false
-echo "release $tag published: $files"
+# Latest is the highest full release: a tag that is run again after a newer
+# release does not take latest back.
+latest=false
+if [ "$prerelease" = false ]; then
+  newest=$({
+    printf '%s\n' "$all" | awk '$2 == "false" && $3 == "false" && $1 !~ /-/ { print $1 }'
+    echo "$tag"
+  } | sort -V | tail -n 1)
+  [ "$newest" != "$tag" ] || latest=true
+fi
+gh release edit "$tag" --draft=false --prerelease="$prerelease" --latest="$latest"
+echo "release $tag published (pre-release $prerelease, latest $latest): $files"
