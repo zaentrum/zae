@@ -20,6 +20,10 @@ func busEvent(seq, offset int) string {
 // tapAnswer is what the portal answers: newest first.
 func tapAnswer(es ...string) string { return "[" + strings.Join(es, ",") + "]" }
 
+// shippedInterval is eventsInterval as zae ships it, taken before any test
+// has run a command and shortened it.
+var shippedInterval = eventsInterval
+
 func TestRC26TopicsPrintsEachTopicWithItsConsumers(t *testing.T) {
 	p, srv := newPortal(t)
 	p.topology = `{"available":true,"brokers":["kafka:9092"],"topics":[
@@ -61,8 +65,8 @@ func TestRC26TopicsPrintsEachTopicWithItsConsumers(t *testing.T) {
 }
 
 func TestRC26FollowPrintsWhatItHasNotPrintedEveryFourSeconds(t *testing.T) {
-	if eventsInterval != 4*time.Second {
-		t.Fatalf("the tap is read again every 4 seconds, not %s", eventsInterval)
+	if shippedInterval != 4*time.Second {
+		t.Fatalf("the tap is read again every 4 seconds, not %s", shippedInterval)
 	}
 	p, srv := newPortal(t)
 	p.onEvents = func(p *fakePortal, n int) {

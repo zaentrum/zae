@@ -308,6 +308,7 @@ func run(t *testing.T, args ...string) (code int, out, errs string) {
 	t.Helper()
 	var ob, eb bytes.Buffer
 	stdout, stderr = &ob, &eb
+	wasEvents := eventsInterval
 	pollInterval, eventsInterval = time.Millisecond, time.Millisecond
 	notifySignals = func(c chan<- os.Signal) func() {
 		sigMu.Lock()
@@ -316,7 +317,7 @@ func run(t *testing.T, args ...string) (code int, out, errs string) {
 		return func() {}
 	}
 	defer func() {
-		stdout, stderr, pollInterval, eventsInterval = os.Stdout, os.Stderr, 2*time.Second, 4*time.Second
+		stdout, stderr, pollInterval, eventsInterval = os.Stdout, os.Stderr, 2*time.Second, wasEvents
 		sigMu.Lock()
 		sigChannel = nil
 		sigMu.Unlock()
