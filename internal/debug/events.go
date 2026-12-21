@@ -272,7 +272,7 @@ func followEvents(s *session, c *client, path, topic string, limit int, payload,
 		case err != nil:
 			if ae, ok := asAPIError(err); ok && ae.msg != trouble {
 				trouble = ae.msg
-				note("%s — still following, trying again", ae.msg)
+				note("%s — still following, trying again", passing(ae.msg))
 			}
 			continue
 		}

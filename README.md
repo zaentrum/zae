@@ -751,8 +751,12 @@ token, the refresh token, the expiry, the issuer and the client id.
    it has expired, and the renewal written back, so one expiry costs one extra
    round trip and not one per command.
 
-If the renewal fails, the session ended: `zae` says *session expired — run:
+If the renewal is refused, the session ended: `zae` says *session expired — run:
 zae login --url …* and exits `5` rather than sending a token it knows is dead.
+A renewal that got no answer — no connection, a time-out, a `5xx` from the
+identity provider — ends nothing: the session is kept, `zae` says that it was
+not renewed, and a command that reads once still exits `5`; `logs --follow` and
+`events --follow` go on and renew it at a later read.
 A token that is real but lacks the role is a different message, because it
 needs a different fix: signing in again with the same account changes nothing.
 
