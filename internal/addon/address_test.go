@@ -45,6 +45,7 @@ type recorded struct {
 	setup                        map[string]any
 	chart                        string
 	installedAt, refreshedAt     time.Time
+	unregistered                 bool              // a chart addon the registry does not hold yet
 	approved                     map[string]string // contribution → the slot it was approved in
 }
 
@@ -78,6 +79,10 @@ type fakeAddresses struct {
 	olderRead string
 	// afterCheck runs once a check is answered: the addon changes, say.
 	afterCheck func()
+	// chartDoc is the chart API's addon, "" for none; rowFails fails the
+	// read of an addon's row.
+	chartDoc string
+	rowFails bool
 }
 
 func newAddresses(t *testing.T) (*fakeAddresses, *httptest.Server) {
@@ -111,6 +116,10 @@ func newAddresses(t *testing.T) (*fakeAddresses, *httptest.Server) {
 		}
 		if f.chartsFail {
 			http.Error(w, "etcdserver: request timed out", http.StatusInternalServerError)
+			return
+		}
+		if f.chartDoc != "" {
+			fmt.Fprint(w, f.chartDoc)
 			return
 		}
 		http.Error(w, "no such addon", http.StatusNotFound)
@@ -154,6 +163,7 @@ func (f *fakeAddresses) row(a *recorded) map[string]any {
 	if a.chart != "" {
 		row["chart"] = map[string]any{"ref": a.chart, "version": "1.0.0", "lastApplied": map[string]any{"ref": a.chart, "version": "1.0.0"}}
 		row["phase"], row["refreshAvailable"] = "Ready", false
+		row["registered"] = !a.unregistered
 	}
 	return row
 }
@@ -185,6 +195,10 @@ func (f *fakeAddresses) one(w http.ResponseWriter, r *http.Request) {
 		return
 	case "404":
 		http.NotFound(w, r)
+		return
+	}
+	if f.rowFails {
+		http.Error(w, "database is starting up", http.StatusInternalServerError)
 		return
 	}
 	a := f.addons[r.PathValue("key")]
@@ -288,6 +302,10 @@ func (f *fakeAddresses) install(w http.ResponseWriter, r *http.Request) {
 }
 
 func (f *fakeAddresses) remove(w http.ResponseWriter, r *http.Request) {
+	if f.rowFails {
+		http.Error(w, "database is starting up", http.StatusInternalServerError)
+		return
+	}
 	a := f.addons[r.PathValue("key")]
 	if a == nil {
 		http.Error(w, "no such addon", http.StatusNotFound)

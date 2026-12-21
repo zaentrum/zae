@@ -523,7 +523,7 @@ func list(args []string) int {
 }
 
 // status prints one addon. A chart addon: phase, what it asks for, what runs,
-// components, registration and plan. An addon the chart API has no record of
+// components, registration, setup and plan. An addon the chart API has no record of
 // is looked for in the addons list — one added by its address: where it was
 // added from, the version it reports, whether a refresh waits, its containers
 // and its setup.
@@ -564,7 +564,7 @@ func status(args []string) int {
 	a, gerr := c.get(ctx, name)
 	switch {
 	case gerr == nil:
-		renderStatus(stdout, a)
+		renderStatus(stdout, a, chartSetup(ctx, c, name))
 		return exitcode.OK
 	case fallsBack(gerr):
 		return statusByAddress(ctx, c, base, name, false)
