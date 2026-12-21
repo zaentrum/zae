@@ -283,7 +283,7 @@ installing example — follow it with zae addon status example --url https://med
 | `zae addon add <chart> --url …` | creates the addon suspended, prints the operator's plan for exactly that write, asks, installs. `<chart>` is `oci://…` with `--version` (or `:tag`), or an `https://` link to a chart archive; `--digest sha256:…` pins the archive; `--name` overrides the name taken from the reference, which zae derives exactly as the portal does |
 | `zae addon add http://<service> --url …` | an addon deployed some other way, by its in-cluster address — see [below](#addons-added-by-their-address): checks what adding it does, prints it, asks, installs |
 | `zae addon list --url …` | every installed addon: chart or address, the version the addon reports, a chart addon's chart version (asked for, and running when that differs), phase, ready components, and whether a refresh waits |
-| `zae addon status <name> --url …` | a chart addon: phase, the chart asked for and the one running, registration, components and the current plan. An address addon: its address, version, whether a refresh waits, its containers and its setup |
+| `zae addon status <name> --url …` | a chart addon: phase, the chart asked for and the one running, registration, components, its setup and the current plan. An address addon: its address, version, whether a refresh waits, its containers and its setup |
 | `zae addon upgrade <name> --url …` | changes the chart (`--version`, `--chart`, `--digest`), values (`--set`, `--values`) or secret inputs (the secret flags, `--clear-secret`); plans first, shows the changes, asks, installs |
 | `zae addon refresh <name> --url …` | reads an address addon's manifest again after it was redeployed — checked, shown, asked |
 | `zae addon remove <name> --url …` | deletes the addon and everything its chart applied; `--keep-values` keeps its values Secrets and its generated values for a later install. An address addon loses what the portal created for it; its containers keep running |
@@ -390,6 +390,11 @@ installed sample: 1 tile, 1 slot row, 2 CLI commands, 1 container
   registers, its containers with their live state, and its setup — asked of
   the addon itself through the portal's app proxy, as the console does.
   `--json` prints the row.
+- **A chart addon's setup** is shown the same way: the sections its manifest
+  declares, from the same row, each with the state the addon answers, or
+  `unknown` where it does not answer; `none declared` for an addon with none.
+  Nothing is said of the setup of one the portal has not registered yet, whose
+  manifest it has not read. `--json` prints the chart API's answer, without it.
 - **`remove`** says the platform does not delete containers, and repeats what
   the portal says still runs.
 - `http://` is an address — charts are fetched over https only, and a link to

@@ -234,9 +234,9 @@ func renderInputs(w io.Writer, a *Addon) (missing []string) {
 	return missing
 }
 
-// renderStatus prints one addon: its phase, what runs, its components and its
-// current plan.
-func renderStatus(w io.Writer, a *Addon) {
+// renderStatus prints one addon: its phase, what runs, its components, its
+// setup, as setup writes it, and its current plan.
+func renderStatus(w io.Writer, a *Addon, setup func(io.Writer)) {
 	state := phaseOr(a.Phase)
 	if a.Suspended {
 		state += " · suspended: plans only, applies nothing"
@@ -275,6 +275,7 @@ func renderStatus(w io.Writer, a *Addon) {
 		}
 		tw.Flush()
 	}
+	setup(w)
 	if a.Plan != nil {
 		renderPlan(w, a, true)
 	}

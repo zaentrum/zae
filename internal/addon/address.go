@@ -142,14 +142,44 @@ func statusByAddress(ctx context.Context, c *client, base, name string, asJSON b
 		fmt.Fprintln(stdout, strings.TrimSpace(string(raw)))
 		return exitcode.OK
 	}
+	renderAddressStatus(stdout, base, row, askSetup(ctx, c, row))
+	return exitcode.OK
+}
+
+// askSetup is what the addon of row answers about its setup; nil when it is
+// not asked, as it declares none or the portal has not registered it.
+func askSetup(ctx context.Context, c *client, row *Listed) *setupStatus {
+	if row.Setup == nil || !row.Registered {
+		return nil
+	}
+	if st := readSetup(ctx, c, row.key(), row.Setup.Path); st != nil {
+		return st
+	}
+	return &setupStatus{State: "unknown", unanswered: true}
+}
+
+// chartSetup reads a chart addon's setup and returns what prints it, as an
+// address addon's is printed. The chart API does not carry the manifest: the
+// sections are those of the addon's row, which settings → addons lists. An
+// addon not registered yet has no manifest read, so nothing is said of its
+// setup; a row that cannot be read leaves it unknown, and the status stands.
+func chartSetup(ctx context.Context, c *client, name string) func(io.Writer) {
+	row, _, err := findOne(ctx, c, name)
 	var st *setupStatus
-	if row.Setup != nil && row.Registered {
-		if st = readSetup(ctx, c, row.key(), row.Setup.Path); st == nil {
-			st = &setupStatus{State: "unknown", unanswered: true}
+	if err == nil && row != nil {
+		st = askSetup(ctx, c, row)
+	}
+	return func(w io.Writer) {
+		switch {
+		case err != nil:
+			label(w, "setup", "unknown — the portal did not answer for the addon's setup sections")
+		case row == nil:
+		case row.Setup != nil:
+			renderSetup(w, row.Setup, st)
+		case row.Registered:
+			label(w, "setup", "none declared")
 		}
 	}
-	renderAddressStatus(stdout, base, row, st)
-	return exitcode.OK
 }
 
 // readSetup asks the addon, through the portal's app proxy and with the
