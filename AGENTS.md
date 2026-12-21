@@ -19,11 +19,14 @@ what may be built is in [building from the specification](https://github.com/zae
 go build ./...
 ```
 
-Go 1.24 (`go.mod`), no dependencies. On a tag `v*`, `release.yml` publishes a release
-with GoReleaser; started by hand (`workflow_dispatch`, input `tag`), it builds that tag's
-source with the steps on `main` and publishes it the same way (`.goreleaser.yaml`:
-linux, darwin and windows on amd64 and arm64, the version stamped into `main.version`,
-archives and `checksums.txt`). The same six
+Go 1.24 (`go.mod`), no dependencies. On a tag `v*`, `release.yml` builds with GoReleaser
+(`.goreleaser.yaml`: linux, darwin and windows on amd64 and arm64, the version stamped
+into `main.version`, archives and `checksums.txt`) without publishing, attests the files,
+and then publishes those same files with `scripts/publish-release.sh`; started by hand
+(`workflow_dispatch`, input `tag`), it does the same with that tag's source and the steps
+and script on `main`. A release that is public already is compared and never changed: after a run
+failed, "re-run failed jobs" takes the files already attested, while a new build gives
+other bytes. The same six
 binaries, without publishing, go into `dist/`, which no `.gitignore` covers; GoReleaser
 needs a newer Go than zae, which the go command fetches by itself:
 
@@ -49,9 +52,10 @@ go test ./...
 go build ./...
 ```
 
-The tests need Go alone. The instances they talk to (portal-api, the identity provider
-with its login page, chino-api, the catalog console's API) are `httptest` servers in the
-tests, and the stored sessions go to a temporary `XDG_CONFIG_HOME`.
+The tests need Go, and those of `scripts/` also `sh` and `jq`. The instances they talk to
+(portal-api, the identity provider with its login page, chino-api, the catalog console's
+API) are `httptest` servers in the tests, and the stored sessions go to a temporary
+`XDG_CONFIG_HOME`; the `gh` of the publisher's tests is the test binary itself.
 
 ## Run it
 

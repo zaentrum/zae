@@ -14,15 +14,19 @@ on:
         description: "The release tag to build, such as v1.2.3"
         required: true
         type: string
-permissions:
-  contents: write
-  # id-token and attestations: the workflow's own identity signs the record
-  # of the build of every file the release publishes: there is no key to keep.
-  id-token: write
-  attestations: write
+# Nothing for the workflow as a whole: each job names what it needs.
+permissions: {}
 jobs:
-  goreleaser:
+  # Builds once and publishes nothing. The files are attested here and handed to
+  # publish as they are, so a failed attestation leaves nothing public.
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # id-token and attestations: the workflow's own identity signs the record
+      # of the build of every file the release publishes: there is no key to keep.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,7 +37,9 @@ jobs:
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: "~> v2"
-          args: release --clean
+          # The archives, checksums.txt and dist/CHANGELOG.md, the release's
+          # notes.
+          args: release --clean --skip=publish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # The tag this run was started for is the tag released. A release is
@@ -66,3 +72,39 @@ jobs:
             dist/*.tar.gz
             dist/*.zip
           sbom-path: zae.spdx.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+            dist/CHANGELOG.md
+          if-no-files-found: error
+          # "Re-run all jobs" builds again in the same run.
+          overwrite: true
+
+  # Publishes the files build attested. Run again alone ("re-run failed jobs"),
+  # it takes the same files; a release that is public already is only compared.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # One run at a time writes a tag's release.
+    concurrency:
+      group: release-${{ inputs.tag || github.ref_name }}
+      cancel-in-progress: false
+    steps:
+      # The commit of the workflow, not the tag's: started by hand on main, the
+      # script is main's, as the steps are.
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-files
+          path: dist
+      - run: sh scripts/publish-release.sh "$TAG" dist
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
