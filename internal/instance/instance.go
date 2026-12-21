@@ -35,6 +35,10 @@ const AdminRole = "zaentrum-admin"
 // that dies in flight.
 const refreshSkew = 60 * time.Second
 
+// renewTimeout bounds each request of a renewal. A variable, so that a test
+// is quick.
+var renewTimeout = 30 * time.Second
+
 // ErrSessionExpired: there is a stored session for the instance and it could
 // not be renewed. Distinct from having no credentials at all, because the
 // answer differs: sign in again, rather than sign in.
@@ -70,14 +74,14 @@ func Token(ctx context.Context, base string) (string, error) {
 
 // renew exchanges the refresh token and writes the result back.
 func renew(ctx context.Context, base string, e creds.Entry) (string, error) {
-	c := &oidc.Client{HTTP: &http.Client{Timeout: 30 * time.Second}}
+	c := &oidc.Client{HTTP: &http.Client{Timeout: renewTimeout}}
 	ep, err := c.Discover(ctx, e.Issuer)
 	if err != nil {
-		return "", expired(base, err)
+		return "", notRenewed(base, err)
 	}
 	tok, err := c.Refresh(ctx, ep, e.ClientID, e.RefreshToken)
 	if err != nil {
-		return "", expired(base, err)
+		return "", notRenewed(base, err)
 	}
 	e.AccessToken = tok.AccessToken
 	e.RefreshToken = tok.RefreshToken
@@ -92,6 +96,17 @@ func renew(ctx context.Context, base string, e creds.Entry) (string, error) {
 		fmt.Fprintf(os.Stderr, "zae: warning: renewed the session for %s but could not store it: %v\n", base, err)
 	}
 	return tok.AccessToken, nil
+}
+
+// notRenewed words a renewal that failed. Without an answer the session has
+// not expired and signing in again would not help: the cause stays reachable
+// as an *oidc.NoAnswerError, so that a follow can go on.
+func notRenewed(base string, cause error) error {
+	var none *oidc.NoAnswerError
+	if errors.As(cause, &none) {
+		return fmt.Errorf("the session for %s was not renewed, no answer from its identity provider (%w)", base, cause)
+	}
+	return expired(base, cause)
 }
 
 // expired wraps the cause in a message that says what to do. The cause is

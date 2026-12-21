@@ -21,6 +21,7 @@
 package oidc
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -60,6 +61,16 @@ var (
 	// valid until it expires.
 	ErrNoRevocation = errors.New("the issuer advertises no revocation endpoint")
 )
+
+// NoAnswerError marks a request the issuer gave no answer to: no connection,
+// a time-out, an answer that broke off, or a 5xx. Asking again may work, and
+// nothing was refused. It adds nothing to the message, and what it wraps —
+// ErrUnreachable, or the *Error a 5xx carried — is still found behind it.
+type NoAnswerError struct{ err error }
+
+func (e *NoAnswerError) Error() string { return e.err.Error() }
+
+func (e *NoAnswerError) Unwrap() error { return e.err }
 
 // Error is what an OAuth endpoint answered (RFC 6749 §5.2): the
 // machine-readable code, plus the description — which is where a provider
@@ -169,11 +180,19 @@ func (c *Client) Metadata(ctx context.Context, issuer string) (*Endpoints, error
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.http().Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnreachable, err)
+		return nil, &NoAnswerError{fmt.Errorf("%w: %v", ErrUnreachable, err)}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w: %s%s answered %d", ErrUnreachable, issuer, wellKnown, resp.StatusCode)
+		err := fmt.Errorf("%w: %s%s answered %d", ErrUnreachable, issuer, wellKnown, resp.StatusCode)
+		if resp.StatusCode >= 500 {
+			return nil, &NoAnswerError{err}
+		}
+		return nil, err
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil, &NoAnswerError{fmt.Errorf("%w: %s%s did not answer OpenID metadata (%v)", ErrUnreachable, issuer, wellKnown, err)}
 	}
 	var meta struct {
 		Issuer        string `json:"issuer"`
@@ -182,7 +201,7 @@ func (c *Client) Metadata(ctx context.Context, issuer string) (*Endpoints, error
 		Token         string `json:"token_endpoint"`
 		Revocation    string `json:"revocation_endpoint"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&meta); err != nil {
+	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&meta); err != nil {
 		return nil, fmt.Errorf("%w: %s%s did not answer OpenID metadata (%v)", ErrUnreachable, issuer, wellKnown, err)
 	}
 	if meta.Token == "" {
@@ -399,17 +418,25 @@ func (c *Client) post(ctx context.Context, endpoint string, form url.Values, out
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.http().Do(req)
 	if err != nil {
-		return fmt.Errorf("%w: %v", ErrUnreachable, err)
+		return &NoAnswerError{fmt.Errorf("%w: %v", ErrUnreachable, err)}
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	body, broke := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	// A failure of the issuer's own, or an answer that did not arrive whole, is
+	// no answer, whatever it managed to say.
+	failed := func(err error) error {
+		if resp.StatusCode >= 500 || broke != nil {
+			return &NoAnswerError{err}
+		}
+		return err
+	}
 
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		if out == nil {
 			return nil
 		}
 		if err := json.Unmarshal(body, out); err != nil {
-			return fmt.Errorf("%w: %s answered %d with something that is not JSON", ErrUnreachable, endpoint, resp.StatusCode)
+			return failed(fmt.Errorf("%w: %s answered %d with something that is not JSON", ErrUnreachable, endpoint, resp.StatusCode))
 		}
 		return nil
 	}
@@ -418,11 +445,11 @@ func (c *Client) post(ctx context.Context, endpoint string, form url.Values, out
 		Description string `json:"error_description"`
 	}
 	if json.Unmarshal(body, &oe) == nil && (oe.Error != "" || oe.Description != "") {
-		return &Error{Code: oe.Error, Description: oe.Description, Status: resp.StatusCode}
+		return failed(&Error{Code: oe.Error, Description: oe.Description, Status: resp.StatusCode})
 	}
 	// Not an OAuth error body at all: a proxy, a login page, a gateway. That is
 	// "cannot tell", not "the provider refused you".
-	return fmt.Errorf("%w: %s answered %d", ErrUnreachable, endpoint, resp.StatusCode)
+	return failed(fmt.Errorf("%w: %s answered %d", ErrUnreachable, endpoint, resp.StatusCode))
 }
 
 // isCode reports whether err is an OAuth error with this code.
