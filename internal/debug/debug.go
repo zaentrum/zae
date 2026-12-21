@@ -52,7 +52,8 @@ func usage(w io.Writer) {
 Usage:
   zae debug logs <workload|pod> --url https://… [--container C] [--tail N] [--since 10m]
       [--follow] [--json]
-  zae debug events --url https://… [--topic T] [--limit N] [--payload] [--json]
+  zae debug events --url https://… [--topic T] [--limit N] [--payload] [--follow] [--json]
+  zae debug events --topics --url https://… [--json]
   zae debug bundle -o FILE|- --url https://… [--without logs,instances,kafka,registry,config,client]
 
 logs prints a workload's container logs: the pods the portal says a
@@ -65,7 +66,10 @@ pods a rollout replaces them with. --json prints one object per line.
 
 events prints what the portal's event tap has read from the platform's bus —
 it reads from the moment portal-api started, at most the last 500 — oldest
-first. --topic picks one topic, --payload adds each event's payload.
+first. --topic picks one topic, --payload adds each event's payload. --follow
+reads the tap again every 4 seconds and prints the events it has not printed,
+until Ctrl-C; with --json, one object per line. --topics prints the bus's
+topics with their consumers instead.
 
 bundle writes the portal's support bundle — workload and operator state, every
 container's recent logs, the bus topology, the launchpad registry and the

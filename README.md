@@ -634,7 +634,8 @@ TIME                  TOPIC                TYPE   ITEM    AT
 | command | does |
 |---|---|
 | `zae debug logs <workload\|pod> --url …` | a workload's container logs — every pod, every container unless `--container C` picks one — merged by time, each line with `[pod/container]` when there is more than one. `--tail N` per container (the portal's default 500, its most 5000), `--since 10m`, `--follow`, `--json` (one object per line) |
-| `zae debug events --url …` | what the portal's event tap read from the bus since portal-api started — at most the last 500 — oldest first; `--topic`, `--limit`, `--payload`, `--json` (the portal's document, newest first) |
+| `zae debug events --url …` | what the portal's event tap read from the bus since portal-api started — at most the last 500 — oldest first; `--topic`, `--limit`, `--payload`, `--follow`, `--json` (the portal's document, newest first; with `--follow` one event per line, oldest first) |
+| `zae debug events --topics --url …` | the bus's topics with their consumers, as the console's events page shows them: partitions, consumer groups, how many events the tap has read and when the last one came; `--json` (the portal's topology) |
 | `zae debug bundle -o FILE --url …` | the portal's support bundle — workloads and operator state, every container's recent log, the bus topology, the registry, the non-secret settings — plus a section about this zae, to a new file (mode `0600`) or with `-o -` to stdout; `--without logs,kafka,…` leaves sections out |
 
 - **Redacted twice.** The portal scrubs credentials out of every debug view;
@@ -669,6 +670,13 @@ TIME                  TOPIC                TYPE   ITEM    AT
   listing finds out first; a StatefulSet's pod back under its own name is read
   again. A failure that passes is said once; a refused bearer ends it with
   `5`; Ctrl-C with `130`.
+- **`events --follow` reads the tap again every 4 seconds,** as the events
+  page's live tail does, and prints only the events it has not printed — told
+  apart by topic, partition, offset and time, so a portal-api that restarts
+  does not repeat them. `--limit` bounds what the first read prints. A failure
+  that passes is said once; a refused bearer ends it with `5`; Ctrl-C with
+  `130`. What leaves the tap between two reads, more than the 500 it keeps, is
+  not printed.
 - **The bundle is never written over a file,** and the portal takes up to a
   minute to assemble it, which zae waits out.
 - **A read answers what is wrong with it.** A pod that went after zae listed
