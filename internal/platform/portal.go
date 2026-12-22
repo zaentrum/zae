@@ -592,5 +592,17 @@ func excerpt(b []byte) string {
 	if s == "" {
 		return "(empty body)"
 	}
-	return s
+	return printable(s)
+}
+
+// printable keeps what the instance sent on one line and out of the
+// terminal's control: an escape sequence in it would be executed by the
+// terminal rather than shown.
+func printable(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+			return '?'
+		}
+		return r
+	}, s)
 }

@@ -28,4 +28,15 @@ func TestARefusalPrintsItsSentence(t *testing.T) {
 	if msg := refused(`{"error":"case_code"}`); !strings.HasSuffix(msg, ": case_code") {
 		t.Errorf("without a sentence, the case: %q", msg)
 	}
+	// Nothing an instance says drives the terminal: as a sentence, as a case
+	// and as plain text.
+	for _, body := range []string{
+		`{"error":"case_code","message":"a\u001b]0;owned\u0007b\rc"}`,
+		`{"error":"a\u001b]0;owned\u0007b\rc"}`,
+		"a\x1b]0;owned\x07b\rc",
+	} {
+		if msg := refused(body); !strings.HasSuffix(msg, ": a?]0;owned?b?c") {
+			t.Errorf("control characters of %q are not taken out: %q", body, msg)
+		}
+	}
 }
