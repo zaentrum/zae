@@ -72,11 +72,11 @@ func TestRC23AListIsPagedByItsTotal(t *testing.T) {
 	if !strings.HasSuffix(out, "title 6\ntitle 7\n7 of 7\n") || strings.Count(out, "TITLE") != 1 {
 		t.Errorf("--all follows every page, in one table: %q", out)
 	}
-	if got := queries(); strings.Join(got, " ") != "limit=3&offset=0 limit=3&offset=3 limit=3&offset=6" {
+	if got := queries(); strings.Join(got, " ") != "limit=5&offset=0 limit=5&offset=5" {
 		t.Errorf("each page starts after the last row printed: %v", got)
 	}
 	// --json prints each page's answer as it came.
-	if _, out, _ := f.zae(t, "catalog", "titles", "--all", "--json"); strings.Count(out, `{"items":[`) != 3 || strings.Contains(out, "TITLE") {
+	if _, out, _ := f.zae(t, "catalog", "titles", "--all", "--json"); strings.Count(out, `{"items":[`) != 2 || strings.Contains(out, "TITLE") {
 		t.Errorf("--json with --all: %q", out)
 	}
 	queries()

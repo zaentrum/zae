@@ -11,8 +11,9 @@ import (
 // Pages.
 //
 // A list prints as many rows as its page declares; --limit sets how many,
-// and --all follows every page. After the rows zae prints the count of all
-// where the page names a total, or that there are more:
+// and --all follows every page — without --limit in pages of the page's max,
+// where it names one. After the rows zae prints the count of all where the
+// page names a total, or that there are more:
 //
 //   - where the page names a total, there are more while fewer rows are
 //     printed than it counts;
@@ -95,6 +96,10 @@ func (r *run) list() int {
 	n := page.Default
 	if n <= 0 {
 		n = pageDefault
+	}
+	// --all in the largest pages the command declares: the fewest calls.
+	if own.all && page.Max > 0 {
+		n = most
 	}
 	if own.given["limit"] {
 		n = own.limit

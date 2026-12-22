@@ -101,8 +101,9 @@ declares, and what the portal leaves out — is
   before anything is sent.
 - **An answer** prints as the command's output says — a table, lines of a
   label and its value, sentences; `--json` prints it as it came. A list is
-  paged: `--limit N` sets how many rows, `--all` follows every page. On a
-  command that is no read, `--all` is a usage error, exit `2`.
+  paged: `--limit N` sets how many rows, `--all` follows every page — without
+  `--limit` in the largest pages the command declares, where it declares a
+  largest. On a command that is no read, `--all` is a usage error, exit `2`.
 - **A file out** goes to `--output FILE`, written beside it to a name of its
   own that ends `.part` and renamed once the answer ended whole; `--force`
   writes over a file that is there. Into a folder, or on a terminal without
