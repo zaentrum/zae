@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -74,6 +75,37 @@ func TestRC16SetupEndsWithTheBackupsFound(t *testing.T) {
 	}
 	if w := p.writes(); len(w) != 0 {
 		t.Errorf("zae setup restores nothing and writes nothing: %v", w)
+	}
+}
+
+// R.C16: the portal lists its newest 30 sets and names no total, so where it
+// lists that many the count is of at least as many.
+func TestRC16SetupCountsAFullListAsAtLeast(t *testing.T) {
+	for _, c := range []struct {
+		listed, incomplete int
+		want               string
+	}{{29, 0, "29"}, {30, 0, "30+"}, {30, 1, "29+"}} {
+		var sets []string
+		for i := 0; i < c.listed; i++ {
+			sets = append(sets, fmt.Sprintf(`{"name": "set %d", "madeAt": "2026-09-01T00:%02d:00Z", "whole": %t}`, i, i, i >= c.incomplete))
+		}
+		_, srv := backupPortal(t, declaresBackups, http.StatusOK, `{"available": true, "backups": [`+strings.Join(sets, ",")+`]}`)
+		code, out, errs := run(t, "--url", srv.URL)
+		if code != exitcode.OK || !strings.Contains(ending(t, out), "  backups      "+c.want+"\n") {
+			t.Errorf("%d listed, %d incomplete: want %s, got %d %q\n%s", c.listed, c.incomplete, c.want, code, errs, out)
+		}
+	}
+}
+
+// R.C16: a platform that names its last backup and lists none, the claim not
+// read yet, has an unknown number of them, not 0.
+func TestRC16SetupDoesNotCountWhatIsNotListed(t *testing.T) {
+	_, srv := backupPortal(t, declaresBackups, http.StatusOK,
+		`{"available": true, "backups": [], "last": {"name": "2026-10-03T00-00-00Z", "at": "2026-10-03T00:00:00Z"}}`)
+	code, out, errs := run(t, "--url", srv.URL)
+	want := "  backups      unknown\n  last backup  2026-10-03 00:00 UTC\n" + question(srv.URL)
+	if code != exitcode.OK || errs != "" || ending(t, out) != want {
+		t.Errorf("%d %q\n%s", code, errs, out)
 	}
 }
 

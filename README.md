@@ -633,7 +633,9 @@ set the TMDB key on https://media.example.org
   question whether to move from another machine, with `zae backup restore`,
   where the instance's discovery declares `portal.backups`. Before it stand
   `backups`, the number of whole backups the portal lists, and `last backup`,
-  when the newest was made; `unknown` where they could not be read. zae
+  when the newest was made. The portal lists its newest 30, so where it lists
+  that many the number ends in `+`; `unknown` where they could not be read, or
+  the portal names a last backup and lists none. zae
   restores nothing and asks nothing here, and does not have the backups'
   claim read: `zae backup restore` does. `--json` leaves all of it out.
 - **The key never travels on the command line.** There is no flag that takes

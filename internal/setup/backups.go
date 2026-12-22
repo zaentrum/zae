@@ -17,11 +17,20 @@ import (
 
 const backupsPath = "/api/portal/backups"
 
+// listedMost is how many sets the portal lists at the most, the newest. It
+// names no total, so a list that long is at least that long.
+const listedMost = 30
+
 // claimBackups is GET /api/portal/backups, as much of it as the checklist
 // reads.
 type claimBackups struct {
 	Available *bool       `json:"available"`
 	Backups   []backupSet `json:"backups"`
+	// Last is the last backup the platform made, which it names also where
+	// the claim has not been listed.
+	Last *struct {
+		At time.Time `json:"at"`
+	} `json:"last"`
 }
 
 type backupSet struct {
@@ -69,7 +78,15 @@ func restoreOffer(ctx context.Context, c *client, w io.Writer) {
 				last = t
 			}
 		}
-		row(w, "backups", strconv.Itoa(n))
+		count := strconv.Itoa(n)
+		if len(b.Backups) >= listedMost {
+			count += "+"
+		}
+		// A last backup and none listed: how many there are is not known.
+		if n == 0 && b.Last != nil && !b.Last.At.IsZero() {
+			count, last = stateWord("backups", stateUnknown), b.Last.At
+		}
+		row(w, "backups", count)
 		if !last.IsZero() {
 			row(w, "last backup", stamp(last))
 		}
