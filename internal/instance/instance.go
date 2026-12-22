@@ -98,6 +98,38 @@ func renew(ctx context.Context, base string, e creds.Entry) (string, error) {
 	return tok.AccessToken, nil
 }
 
+// ErrNoRenewal: what zae sends to the instance cannot be renewed — it is the
+// bearer in ZAE_TOKEN, or there is no stored session with a refresh token.
+var ErrNoRenewal = errors.New("there is no session to renew")
+
+// Renew renews the stored session for base although its access token has not
+// run out: the way to ask the identity provider whether the session is still
+// there, where the instance refuses that token. Refused says whether it is not.
+func Renew(ctx context.Context, base string) error {
+	if strings.TrimSpace(os.Getenv(TokenEnv)) != "" {
+		return ErrNoRenewal
+	}
+	e, ok, err := creds.Get(base)
+	if err != nil {
+		return err
+	}
+	if !ok || e.RefreshToken == "" {
+		return ErrNoRenewal
+	}
+	_, err = renew(ctx, base, e)
+	return err
+}
+
+// Refused reports whether a renewal failed because the identity provider
+// answered it with a refusal: the session has ended there. No answer, and
+// anything that is not the provider's OAuth error, is not that.
+func Refused(err error) bool {
+	var none *oidc.NoAnswerError
+	var said *oidc.Error
+	return !errors.As(err, &none) && errors.As(err, &said) &&
+		(said.Status == http.StatusBadRequest || said.Status == http.StatusUnauthorized)
+}
+
 // notRenewed words a renewal that failed. Without an answer the session has
 // not expired and signing in again would not help: the cause stays reachable
 // as an *oidc.NoAnswerError, so that a follow can go on.
@@ -113,7 +145,7 @@ func notRenewed(base string, cause error) error {
 // included because "sign in again" is right but "why" is what a person needs
 // when signing in again does not help either.
 func expired(base string, cause error) error {
-	return fmt.Errorf("%w — run: zae login --url %s (%v)", ErrSessionExpired, base, cause)
+	return fmt.Errorf("%w — run: zae login --url %s (%w)", ErrSessionExpired, base, cause)
 }
 
 // Authorize attaches the caller's bearer for base. An error means zae HAS
