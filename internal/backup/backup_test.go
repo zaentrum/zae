@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -47,6 +48,8 @@ type fake struct {
 	refresh   []reply
 	discovery []reply
 	renewals  int
+	// lifetime is how long a renewed access token lasts, in seconds; 0 is 300.
+	lifetime int
 }
 
 func newFake(t *testing.T) *fake {
@@ -71,7 +74,12 @@ func newFake(t *testing.T) *fake {
 	t.Setenv(instance.TokenEnv, "")
 	every, reading, readFor, refused := restoreEvery, readingEvery, readingFor, refusedFor
 	restoreEvery, readingEvery = time.Millisecond, time.Millisecond
-	t.Cleanup(func() { restoreEvery, readingEvery, readingFor, refusedFor = every, reading, readFor, refused })
+	zone, clock := local, now
+	local = func() *time.Location { return time.UTC }
+	t.Cleanup(func() {
+		restoreEvery, readingEvery, readingFor, refusedFor = every, reading, readFor, refused
+		local, now = zone, clock
+	})
 	return f
 }
 
@@ -125,7 +133,11 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		send(w, reply{200, `{"access_token":"renewed","refresh_token":"r","expires_in":300}`})
+		lifetime := 300
+		if f.lifetime != 0 {
+			lifetime = f.lifetime
+		}
+		send(w, reply{200, `{"access_token":"renewed","refresh_token":"r","expires_in":` + strconv.Itoa(lifetime) + `}`})
 	case !f.route:
 		http.NotFound(w, r)
 	case r.Method == http.MethodGet && r.URL.Path == backupsPath:
@@ -211,7 +223,7 @@ func TestRestoreTypedNameIsFollowedWhileThePlatformIsAway(t *testing.T) {
 	}
 	code, out, errs := f.run(platformName+"\n", true, "restore", wholeSet, "--wait")
 	want(t, code, exitcode.OK, out+errs,
-		"This restores "+wholeSet+" into "+platformName+". The platform goes down for a few minutes. Everything written since 2026-12-20 00:00 UTC is lost. The library's files are not set back.",
+		"This restores "+wholeSet+" into "+platformName+". The platform goes down for a few minutes. Everything written since 20 December 2026, 00:00 is lost. The library's files are not set back.",
 		"Type the platform's name to go on: ", "the restore was asked for", "restored from "+wholeSet)
 	if n := strings.Count(out, downLine); n != 1 {
 		t.Errorf("the line of a platform that is down was printed %d times", n)
@@ -355,7 +367,7 @@ func TestHowAFollowedRestoreEnds(t *testing.T) {
 		code            int
 		text            string
 	}{
-		{"Refused", "refused: x has no SHA256SUMS; nothing was changed", exitcode.Failed, "the restore was refused: refused: x has no SHA256SUMS; nothing was changed"},
+		{"Refused", "refused: x has no SHA256SUMS; nothing was changed", exitcode.Failed, "the restore was refused: x has no SHA256SUMS; nothing was changed"},
 		{"Failed", "a job failed. Restore again.", exitcode.Failed, "the restore failed: a job failed. Restore again."},
 		{"Running", "a job restores it", exitcode.Undetermined, "has not ended after 30ms: a job restores it"},
 	} {

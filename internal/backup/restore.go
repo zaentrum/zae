@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"time"
 
+	"github.com/zaentrum/zae/internal/creds"
 	"github.com/zaentrum/zae/internal/exitcode"
 	"github.com/zaentrum/zae/internal/instance"
+	"github.com/zaentrum/zae/internal/oidc"
 )
 
 // signInGone is what a person is told whose session was written after the
@@ -42,9 +45,11 @@ func (c *client) restore(ctx context.Context, o options) int {
 		}
 	}
 	var notice []string
-	since := o.name
-	if t, err := time.Parse("2006-01-02T15-04-05Z", o.name); err == nil {
-		since = date(t)
+	since := setDate(o.name)
+	// A backup that is not listed has no version zae knows.
+	const unknownVersion = "Restore although its version is unknown."
+	if listed == nil && o.anyVersion {
+		notice = append(notice, unknownVersion)
 	}
 	if listed != nil {
 		if listed.MadeAt != nil {
@@ -59,7 +64,7 @@ func (c *client) restore(ctx context.Context, o options) int {
 			errf("the restore was refused: This backup is incomplete.")
 			return exitcode.Failed
 		case "not-comparable":
-			question := "Restore although its version is unknown."
+			question := unknownVersion
 			if listed.Version != "" {
 				question = "Restore although its version, " + printable(listed.Version) + ", cannot be compared with this platform's."
 			}
@@ -76,7 +81,7 @@ func (c *client) restore(ctx context.Context, o options) int {
 	}
 
 	fmt.Fprintf(stdout, "This restores %s into %s. The platform goes down for a few minutes. Everything written since %s is lost. The library's files are not set back.\n",
-		printable(o.name), printable(b.Platform), since)
+		printable(o.name), printable(b.Platform), printable(since))
 	fmt.Fprintln(stdout, "Whoever signed in after this backup was made signs in again.")
 	for _, line := range notice {
 		fmt.Fprintln(stdout, line)
@@ -126,6 +131,8 @@ func (c *client) follow(ctx context.Context, o options, request string) int {
 		// cannot renew, zero while it does not.
 		refusedSince time.Time
 		stood        = "the restore has not started"
+		// restoreStood is what the platform last said of this restore.
+		restoreStood = stood
 	)
 	down := func() {
 		if !saidDown {
@@ -169,7 +176,14 @@ func (c *client) follow(ctx context.Context, o options, request string) int {
 			}
 			down()
 			stood = why(r)
+			restoreStood = stood
 		case err == nil && a.status == http.StatusUnauthorized:
+			// A token that ran out by its own word says nothing about the
+			// restore, and the platform may never have been away.
+			if which := expiredBearer(c.base, token); which != "" {
+				errf("undetermined: %s expired; the restore stood at: %s", which, restoreStood)
+				return exitcode.Undetermined
+			}
 			// A portal-api that has just started refuses every bearer until it
 			// has reached its identity provider: only that provider can say
 			// that the session is gone.
@@ -191,7 +205,9 @@ func (c *client) follow(ctx context.Context, o options, request string) int {
 				return exitcode.Undetermined
 			}
 			stood = "the platform refuses the sign-in"
-		case err == nil && a.status == http.StatusForbidden:
+		// Only the portal's own refusal is one: a 403 of anything else comes
+		// from what stands in its place while it is away.
+		case err == nil && a.status == http.StatusForbidden && strings.HasPrefix(strings.TrimSpace(string(a.body)), "forbidden:"):
 			return c.refused("read the backups", a, false)
 		default:
 			refusedSince = time.Time{}
@@ -221,10 +237,33 @@ func (c *client) afterwards(ctx context.Context, code int) int {
 	return code
 }
 
-// why is the restore's message, whole.
+// why is the restore's message, whole. A refusal's opens with "refused: ",
+// which what zae writes before it has said.
 func why(r *lastRestore) string {
-	if r.Message != "" {
-		return printable(r.Message)
+	if r.Message == "" {
+		return printable(r.Reason)
 	}
-	return printable(r.Reason)
+	if r.Result == "Refused" {
+		return printable(strings.TrimPrefix(r.Message, "refused: "))
+	}
+	return printable(r.Message)
+}
+
+// expiredBearer names the bearer whose own exp has passed, "" where it has not
+// or does not say. Without a token to send, the stored session's is meant: one
+// that can be renewed is not this.
+func expiredBearer(base, sent string) string {
+	which, token := "the token in "+instance.TokenEnv, sent
+	if strings.TrimSpace(os.Getenv(instance.TokenEnv)) == "" {
+		e, ok, err := creds.Get(base)
+		if err != nil || !ok || e.RefreshToken != "" {
+			return ""
+		}
+		which, token = "this sign-in's token", e.AccessToken
+	}
+	claims, ok := oidc.ParseClaims(token)
+	if !ok || claims.Expiry.IsZero() || now().Before(claims.Expiry) {
+		return ""
+	}
+	return which
 }

@@ -114,7 +114,7 @@ func TestRC23TheFormats(t *testing.T) {
 		time.Minute: "1 minute", 12*time.Minute + 59*time.Second: "12 minutes", time.Hour: "1 hour", 3*time.Hour + 59*time.Minute: "3 hours",
 		24 * time.Hour: "1 day", 2*24*time.Hour + 23*time.Hour: "2 days", 400 * 24 * time.Hour: "400 days", -time.Minute: "0 seconds",
 	} {
-		if got := ageText(d); got != want {
+		if got := AgeText(d); got != want {
 			t.Errorf("age %v = %q, want %q", d, got, want)
 		}
 	}

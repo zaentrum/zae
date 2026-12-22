@@ -14,6 +14,7 @@ import (
 
 	"github.com/zaentrum/zae/internal/exitcode"
 	"github.com/zaentrum/zae/internal/instance"
+	"github.com/zaentrum/zae/internal/oidc"
 )
 
 // The portal's admin API for the operator console: one document with the
@@ -482,6 +483,12 @@ func (c *client) do(ctx context.Context, what, method, path string, in, out any)
 	if err := instance.Authorize(ctx, req, c.base); err != nil {
 		// Credentials exist for this instance and could not be made usable —
 		// an authentication failure, not a verdict about the platform.
+		// Without an answer nothing was refused: zae could not find out, and a
+		// wait asks again.
+		var none *oidc.NoAnswerError
+		if errors.As(err, &none) {
+			return &apiError{code: exitcode.Undetermined, transient: true, msg: fmt.Sprintf("undetermined: %s: %v", what, err)}
+		}
 		return &apiError{code: exitcode.Forbidden, msg: fmt.Sprintf("forbidden: %s: %v", what, err)}
 	}
 

@@ -554,8 +554,9 @@ compiled into zae, as a restore stops portal-api, which declares every other
 command, and the identity provider.
 
 - **Without a name** it has the backups' claim read, waits 2 minutes at most,
-  and lists the backups, the newest first. It restores nothing, and takes no
-  flag but `--url`.
+  and lists the backups, the newest first, with how the last restore ended. It
+  restores nothing, and takes no flag but `--url`. Dates are written in this
+  machine's time zone.
 - **With a name** it says what the restore does and asks for the platform's
   name, the one it is reached at, to be typed. Any other name, an empty line
   included, ends with `nothing changed` and exit `1`. A script gives `--yes`;
@@ -569,7 +570,8 @@ command, and the identity provider.
 - **The sign-in** may go with the restore: a session written after the backup
   was made is gone. zae says so only once the platform is back, asks to sign in
   again and exits `4`. With `ZAE_TOKEN`, which zae cannot renew, a refusal that
-  lasts 2 minutes is taken as that.
+  lasts 2 minutes is taken as that. A token that expired by its own `exp` is
+  said to have expired, with where the restore stood, and exit `4`.
 - Exit codes follow the contract below: `3` means a portal-api without the
   routes for backups; `1` also a platform that is not run by the operator, or
   whose databases are external.
@@ -789,8 +791,10 @@ If the renewal is refused, the session ended: `zae` says *session expired — ru
 zae login --url …* and exits `5` rather than sending a token it knows is dead.
 A renewal that got no answer — no connection, a time-out, a `5xx` from the
 identity provider — ends nothing: the session is kept, `zae` says that it was
-not renewed, and a command that reads once still exits `5`; `logs --follow` and
-`events --follow` go on and renew it at a later read.
+not renewed, and a command that reads once still exits `5` — `platform` and
+`backup` exit `4`, as nothing was refused; `logs --follow`, `events --follow`,
+`platform … --wait` and `backup restore --wait` go on and renew it at a later
+read.
 A token that is real but lacks the role is a different message, because it
 needs a different fix: signing in again with the same account changes nothing.
 

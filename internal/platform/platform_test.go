@@ -1499,6 +1499,26 @@ func TestTheBearerComesFromTheStoredSession(t *testing.T) {
 	}
 }
 
+// An identity provider that gives no answer to a renewal has refused nothing:
+// zae could not find out.
+func TestARenewalWithNoAnswerIsNotForbidden(t *testing.T) {
+	_, srv := newPortal(t)
+	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(issuer.Close)
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv(instance.TokenEnv, "")
+	if err := creds.Put(srv.URL, creds.Entry{Issuer: issuer.URL, ClientID: "zae",
+		AccessToken: "old", RefreshToken: "r", Expiry: time.Now().Add(-time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs := run(t, "", false, "status", "--url", srv.URL)
+	if code != exitcode.Undetermined || !strings.Contains(errs, "no answer from its identity provider") {
+		t.Fatalf("want 4, got %d %q", code, errs)
+	}
+}
+
 func TestUsageErrors(t *testing.T) {
 	p, srv := newPortal(t)
 	for name, args := range map[string][]string{

@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 
 	"github.com/zaentrum/zae/internal/exitcode"
 	"github.com/zaentrum/zae/internal/instance"
+	"github.com/zaentrum/zae/internal/invoke"
+	"github.com/zaentrum/zae/internal/oidc"
 )
 
 // list is `zae backup restore` without a name: it has the backups' claim read,
@@ -30,7 +33,13 @@ func (c *client) list(ctx context.Context) int {
 	for {
 		// A reading that gets no answer is asked again.
 		token, err := instance.Token(ctx, c.base)
-		if err == nil {
+		var none *oidc.NoAnswerError
+		switch {
+		case err != nil && !errors.As(err, &none):
+			// The session ended: no later reading gets through.
+			errf("forbidden: %v", err)
+			return exitcode.Forbidden
+		case err == nil:
 			a, err := c.send(ctx, http.MethodGet, backupsPath, token, nil)
 			switch {
 			case err != nil || a.status >= 500:
@@ -80,10 +89,11 @@ func render(w io.Writer, b *backups) {
 	}
 	switch {
 	case b.Last != nil:
-		fmt.Fprintf(w, "last backup: %s, %s ago\n", printable(b.Last.Name), age(now().Sub(b.Last.At)))
+		fmt.Fprintf(w, "last backup: %s, %s ago\n", printable(b.Last.Name), invoke.AgeText(now().Sub(b.Last.At)))
 	case b.State != "off":
 		fmt.Fprintln(w, "no backup yet: the first runs on the schedule")
 	}
+	fmt.Fprintln(w, "the last restore: "+lastRestoreLine(b))
 	if len(b.Backups) == 0 {
 		return
 	}
@@ -114,7 +124,73 @@ func render(w io.Writer, b *backups) {
 	t.Flush()
 }
 
-func date(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") }
+// lastRestoreLine is how the last restore ended, in the words of the backups
+// page's "the last restore".
+func lastRestoreLine(b *backups) string {
+	r := b.Restore
+	if r == nil {
+		return "none"
+	}
+	name, _, _ := strings.Cut(r.Request, "#")
+	from := "The restore from " + setDate(name)
+	switch r.Result {
+	case "Succeeded":
+		line := "Restored from " + setDate(name)
+		if r.FinishedAt != nil {
+			line += ", on " + date(*r.FinishedAt)
+		}
+		return line + "."
+	case "Refused":
+		return from + " was refused: " + refusedBecause(b, name) + " Nothing was changed."
+	case "Failed":
+		return from + " failed: " + full(why(r)) + " Restore again."
+	}
+	return "restoring"
+}
+
+// refusedBecause is the page's sentence for the reason the last restore was
+// refused. For a reason it has no words for, the operator's message says it.
+func refusedBecause(b *backups, name string) string {
+	switch b.Restore.Reason {
+	case "NewerVersion":
+		for _, s := range b.Backups {
+			if s.Name == name && s.Version != "" {
+				return "It was made by " + printable(s.Version) + ", which is newer than this platform (" + printable(b.Version) + ")."
+			}
+		}
+	case "VersionNotComparable":
+		return "Its version cannot be compared with this platform's."
+	case "NoClaim":
+		return "There is no backups' claim to restore from."
+	case "NotOnClaim":
+		return "The backups' claim does not hold it."
+	case "ClaimUnreadable":
+		return "The backups' claim could not be read."
+	case "Refused":
+		return "It did not pass the restore's check."
+	}
+	return full(strings.TrimSuffix(why(b.Restore), "; nothing was changed"))
+}
+
+// full ends a sentence that does not end itself.
+func full(s string) string {
+	if strings.HasSuffix(s, ".") {
+		return s
+	}
+	return s + "."
+}
+
+// setDate is when a set was made, which its name says; a name that says no
+// time stands for itself.
+func setDate(name string) string {
+	if t, err := time.Parse("2006-01-02T15-04-05Z", name); err == nil {
+		return date(t)
+	}
+	return printable(name)
+}
+
+// date is a date as the specification writes one, in the machine's time zone.
+func date(t time.Time) string { return t.In(local()).Format(invoke.DateLayout) }
 
 // size is written as the storage page writes it: decimal units, MB below
 // 1 GB, then GB with one decimal and no trailing zero, and TB from 1,000 GB.
@@ -130,16 +206,4 @@ func size(n int64) string {
 	default:
 		return strconv.FormatInt((n+5e5)/1e6, 10) + " MB"
 	}
-}
-
-func age(d time.Duration) string {
-	switch {
-	case d < time.Minute:
-		return "less than 1 min"
-	case d < time.Hour:
-		return fmt.Sprintf("%d min", int(d.Minutes()))
-	case d < 48*time.Hour:
-		return fmt.Sprintf("%d h", int(d.Hours()))
-	}
-	return fmt.Sprintf("%d days", int(d.Hours()/24))
 }

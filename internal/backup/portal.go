@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/zaentrum/zae/internal/exitcode"
 	"github.com/zaentrum/zae/internal/instance"
+	"github.com/zaentrum/zae/internal/oidc"
 )
 
 const (
@@ -70,10 +72,12 @@ type set struct {
 }
 
 type lastRestore struct {
-	Request string `json:"request"`
-	Result  string `json:"result"`
-	Message string `json:"message"`
-	Reason  string `json:"reason"`
+	// Request is the set's name, "#" and a value of the request's own.
+	Request    string     `json:"request"`
+	Result     string     `json:"result"`
+	Message    string     `json:"message"`
+	Reason     string     `json:"reason"`
+	FinishedAt *time.Time `json:"finishedAt"`
 }
 
 // answer is what came back to one request.
@@ -173,19 +177,35 @@ func (c *client) send(ctx context.Context, method, path, token string, in any) (
 	return answer{status: resp.StatusCode, body: raw}, nil
 }
 
-// call is send with the caller's bearer, renewed where it has to be.
-func (c *client) call(ctx context.Context, method, path string, in any) (answer, int) {
+// bearer is the caller's, renewed where it has to be. A renewal the identity
+// provider gave no answer to has refused nothing.
+func (c *client) bearer(ctx context.Context) (string, int) {
 	token, err := instance.Token(ctx, c.base)
-	if err != nil {
+	var none *oidc.NoAnswerError
+	switch {
+	case errors.As(err, &none):
+		errf("undetermined: %v", err)
+		return "", exitcode.Undetermined
+	case err != nil:
 		errf("forbidden: %v", err)
-		return answer{}, exitcode.Forbidden
+		return "", exitcode.Forbidden
+	}
+	return token, exitcode.OK
+}
+
+// call is send with the caller's bearer. sent says whether the request left
+// zae: without a bearer it did not.
+func (c *client) call(ctx context.Context, method, path string, in any) (a answer, sent bool, code int) {
+	token, code := c.bearer(ctx)
+	if code != exitcode.OK {
+		return answer{}, false, code
 	}
 	a, err := c.send(ctx, method, path, token, in)
 	if err != nil {
 		errf("undetermined: no answer from %s (%v)", c.base, err)
-		return a, exitcode.Undetermined
+		return a, true, exitcode.Undetermined
 	}
-	return a, exitcode.OK
+	return a, true, exitcode.OK
 }
 
 // refused words an answer that is not the one asked for, and its exit code.
@@ -202,7 +222,9 @@ func (c *client) refused(what string, a answer, asked bool) int {
 	case s >= 300 && s < 400:
 		errf("failed: %s answered %d with a redirect — use the instance's final address as --url", c.base, s)
 		return exitcode.Failed
-	case asked && name == clusterUnanswered:
+	// A gateway between zae and the portal that got no answer says nothing
+	// about what the portal did with the request.
+	case asked && (name == clusterUnanswered || s == http.StatusBadGateway || s == http.StatusGatewayTimeout):
 		errf("undetermined: %s: %s — it may have been asked for all the same", what, a.words())
 		return exitcode.Undetermined
 	case asked && name != "":
@@ -222,7 +244,7 @@ func (c *client) refused(what string, a answer, asked bool) int {
 
 // read is one reading of the backups of a platform that has them.
 func (c *client) read(ctx context.Context) (*backups, int) {
-	a, code := c.call(ctx, http.MethodGet, backupsPath, nil)
+	a, _, code := c.call(ctx, http.MethodGet, backupsPath, nil)
 	if code != exitcode.OK {
 		return nil, code
 	}
@@ -265,8 +287,8 @@ func parseBackups(body []byte) (*backups, bool) {
 
 // ask sends a request the portal answers with 202 and the request's value.
 func (c *client) ask(ctx context.Context, what, path string, in any) (string, int) {
-	a, code := c.call(ctx, http.MethodPost, path, in)
-	if code == exitcode.Undetermined {
+	a, sent, code := c.call(ctx, http.MethodPost, path, in)
+	if sent && code == exitcode.Undetermined {
 		errf("%s: it may have been asked for all the same", what)
 	}
 	if code != exitcode.OK {

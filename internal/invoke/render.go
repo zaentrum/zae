@@ -234,11 +234,11 @@ func cell(v any, format string, values map[string]string) string {
 		}
 	case "age":
 		if t, ok := moment(v); ok {
-			return ageText(now().Sub(t))
+			return AgeText(now().Sub(t))
 		}
 	case "date":
 		if t, ok := moment(v); ok {
-			return t.In(local()).Format("2 January 2006, 15:04")
+			return t.In(local()).Format(DateLayout)
 		}
 	case "count":
 		if list, ok := v.([]any); ok {
@@ -293,9 +293,13 @@ func bytesText(n float64) string {
 	return oneDecimal(n/1e12) + " TB"
 }
 
-// ageText is how long ago a time was, in its largest whole unit: 45 seconds,
+// DateLayout is a date as the specification writes one, "15 November 2026,
+// 00:00", for a time in the time zone of the machine zae runs on.
+const DateLayout = "2 January 2006, 15:04"
+
+// AgeText is how long ago a time was, in its largest whole unit: 45 seconds,
 // 12 minutes, 3 hours, 2 days. A count of one is written in the singular.
-func ageText(d time.Duration) string {
+func AgeText(d time.Duration) string {
 	if d < 0 {
 		d = 0
 	}

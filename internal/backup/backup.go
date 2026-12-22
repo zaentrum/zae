@@ -32,6 +32,8 @@ var (
 	// canAsk: stdin is a terminal a person can answer on.
 	canAsk = func() bool { return term.Is(os.Stdin) }
 	now    = time.Now
+	// local is the time zone a date is written in.
+	local = func() *time.Location { return time.Local }
 	// restoreEvery paces the wait for a restore, readingEvery the wait for a
 	// reading of the backups' claim.
 	restoreEvery = 10 * time.Second
