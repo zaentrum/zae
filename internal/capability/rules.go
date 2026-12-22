@@ -366,6 +366,12 @@ func (s *Descriptor) CommandRules(c *Command) *RuleError {
 func (s *Descriptor) unclear(c *Command) string {
 	var whens []*When
 	if q := c.Confirm; q != nil {
+		// An input it hasn't is never given, and the value never typed.
+		if q.TypeWhen != "" {
+			if p := c.Param(q.TypeWhen); p == nil || p.Type != "bool" {
+				return "confirm.typeWhen " + q.TypeWhen + ", which is no bool input of it"
+			}
+		}
 		for _, one := range []struct {
 			name string
 			w    *When
