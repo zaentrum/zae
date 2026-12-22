@@ -484,6 +484,20 @@ type errRefused struct {
 	// worded: said is a sentence the service's JSON answer holds, and not
 	// whatever else came back, such as the page of a proxy before it.
 	worded bool
+	// field is the field the answer says it refuses, "" where it names
+	// none.
+	field string
+}
+
+// refusedAnswer is the refusal an answer holds: its sentence, and the field it
+// names at values.field.
+func refusedAnswer(status int, said string, raw []byte) errRefused {
+	_, worded := sentence(raw)
+	e := errRefused{status: status, said: said, worded: worded}
+	if v, err := parseJSON(raw); err == nil {
+		e.field, _ = at(v, "values.field").(string)
+	}
+	return e
 }
 
 func (e *errRefused) Error() string {
@@ -645,14 +659,14 @@ func (c *caller) open(ctx context.Context, cl *call, accept string) (*http.Respo
 	case s == http.StatusNotFound:
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		if said, ok := notFoundSentence(raw, resp.Header.Get("Content-Type")); ok {
-			_, worded := sentence(raw)
-			return nil, &errNotFoundSaid{refused: errRefused{status: s, said: said, worded: worded}}
+			return nil, &errNotFoundSaid{refused: refusedAnswer(s, said, raw)}
 		}
 		return nil, errNotFound
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	said, worded := sentence(raw)
-	return nil, &errRefused{status: resp.StatusCode, said: said, worded: worded}
+	said, _ := sentence(raw)
+	refused := refusedAnswer(resp.StatusCode, said, raw)
+	return nil, &refused
 }
 
 // readAnswer reads a 2xx answer's body as the command shows it.

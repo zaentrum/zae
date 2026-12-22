@@ -104,6 +104,10 @@ declares, and what the portal leaves out — is
   other command runs. The refusal names the options and exits `2`, before
   anything is read, asked or sent. A portal-api that does not pass
   `needsOption` on, and a zae older than it, leave the word out of account.
+- **A refusal that names a field** (`values.field` of the service's JSON
+  answer) is shown with the option that fills it, found by the body the
+  command declares: `HTTP 400: --volume-full-percent: A number from 50 to 99.`
+  Where no one option fills the field, the service's sentence stands alone.
 - **A command that changes something shows its plan and asks**: the instance,
   what the command does, each input with its value, and the answer of its
   plan; then `go on? [y/N]`, or the value that has to be typed. `--yes` goes

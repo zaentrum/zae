@@ -321,21 +321,27 @@ const maxRefusal = 64 << 10
 
 // refusal is a service's refusal on one line of zae's: cut to a line's
 // length, or in full where the command's output declares it and what came
-// back is the service's sentence. One longer than zae prints says so.
+// back is the service's sentence. One longer than zae prints says so. Where
+// the answer names the field it refuses, the option that fills it stands
+// before the sentence.
 func (r *run) refusal(e *errRefused) string {
-	if o := r.cmd.Output; !e.worded || o == nil || o.Refusal != capability.RefusalFull {
-		return e.line(r.said)
-	}
-	return e.line(func(text string) string {
-		s := []rune(r.oneLine(text))
-		switch {
-		case len(s) == 0:
-			return r.said(text)
-		case len(s) > maxRefusal:
-			return fmt.Sprintf("%s… (cut: the refusal is %d characters long)", string(s[:maxRefusal]), len(s))
+	say := r.said
+	if o := r.cmd.Output; e.worded && o != nil && o.Refusal == capability.RefusalFull {
+		say = func(text string) string {
+			s := []rune(r.oneLine(text))
+			switch {
+			case len(s) == 0:
+				return r.said(text)
+			case len(s) > maxRefusal:
+				return fmt.Sprintf("%s… (cut: the refusal is %d characters long)", string(s[:maxRefusal]), len(s))
+			}
+			return string(s)
 		}
-		return string(s)
-	})
+	}
+	if option := optionOf(r.cmd, e.field); e.worded && option != "" {
+		return e.line(func(text string) string { return option + ": " + say(text) })
+	}
+	return e.line(say)
 }
 
 // redact takes every secret input's value, and the bearer of the sign-in, out
