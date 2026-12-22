@@ -791,10 +791,10 @@ If the renewal is refused, the session ended: `zae` says *session expired — ru
 zae login --url …* and exits `5` rather than sending a token it knows is dead.
 A renewal that got no answer — no connection, a time-out, a `5xx` from the
 identity provider — ends nothing: the session is kept, `zae` says that it was
-not renewed, and a command that reads once still exits `5` — `platform` and
-`backup` exit `4`, as nothing was refused; `logs --follow`, `events --follow`,
-`platform … --wait` and `backup restore --wait` go on and renew it at a later
-read.
+not renewed, and the command exits `4`, as nothing was refused. A follow or a
+wait goes on and renews it at a later read: `logs --follow`, `events --follow`,
+`platform … --wait`, `backup restore --wait`, the waits of `addon`, and
+`--follow` and `--wait` of a declared command.
 A token that is real but lacks the role is a different message, because it
 needs a different fix: signing in again with the same account changes nothing.
 
@@ -843,8 +843,8 @@ last two demand opposite reactions. They are stable and part of the contract.
 | `1` | ran; the instance returned an error (its message is on stderr) — or the question was answered no, or the command breaks a rule and was not run | handle it |
 | `2` | usage — malformed invocation, missing `--url`, a placeholder not supplied, a command that asks with no terminal and no `--yes` | fix the script |
 | `3` | **not offered** — discovery answered and this instance declares no such service or command | branch: the addon is absent or the command was renamed |
-| `4` | **undetermined** — discovery unreachable, or the instance predates it; a platform service the instance names as not answered; a call not answered in time; a `--wait` whose time is up | retry / alert; **never** conclude the command is gone |
-| `5` | declared, but the instance refused (401/403) | authenticate — see below |
+| `4` | **undetermined** — discovery unreachable, or the instance predates it; a platform service the instance names as not answered; a call not answered in time; a `--wait` whose time is up; a renewal of the sign-in the identity provider gave no answer to | retry / alert; **never** conclude the command is gone |
+| `5` | declared, but the instance refused (401/403), or zae has no bearer it can use: the renewal was refused, or there is nothing stored where the command needs a sign-in | authenticate — see below |
 | `6` | the instance speaks a newer capability schema than this binary, or declares this command in one | upgrade `zae` |
 
 Messages name the instance and say what *is* there:
