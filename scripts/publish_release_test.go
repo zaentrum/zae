@@ -1,6 +1,8 @@
 // The tests of publish-release.sh. They run the script with sh, jq and a gh of
 // their own: this test binary under the name gh, which keeps its releases in a
-// file and takes only the commands and flags the script is meant to use.
+// file and takes only the commands and flags the script is meant to use. What
+// gh does without a flag, it does too: it lists the newest 30, makes a full
+// release latest as it publishes it, and creates the tag a release lacks.
 package scripts_test
 
 import (
@@ -13,6 +15,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -33,8 +36,10 @@ type github struct {
 	// Fail names the command that fails; an upload that fails leaves two files.
 	Fail string `json:"fail"`
 	// Corrupt names a file an upload stores with other bytes.
-	Corrupt string   `json:"corrupt"`
-	Calls   []string `json:"calls"`
+	Corrupt string `json:"corrupt"`
+	// Meanwhile is a release another run publishes during an upload.
+	Meanwhile *release `json:"meanwhile"`
+	Calls     []string `json:"calls"`
 }
 
 func (g *github) release(tag string) *release {
@@ -137,10 +142,24 @@ func (g *github) run(args []string) error {
 	if g.Fail == verb && verb != "upload" {
 		return fmt.Errorf("fake gh: HTTP 500")
 	}
+	// The second list of a run fails, the first does not.
+	if g.Fail == "second list" && verb == "list" && g.called("list") > 1 {
+		return fmt.Errorf("fake gh: HTTP 500")
+	}
 
 	if verb == "list" {
+		limit := 30
+		if v, ok := flags["--limit"]; ok {
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				return err
+			}
+			limit = n
+		}
+		// Releases are kept oldest first and listed newest first.
 		list := []map[string]any{}
-		for _, r := range g.Releases {
+		for i := len(g.Releases) - 1; i >= 0 && len(list) < limit; i-- {
+			r := g.Releases[i]
 			list = append(list, map[string]any{"tagName": r.Tag, "isDraft": r.Draft, "isPrerelease": r.Pre})
 		}
 		return jq(list, flags["--jq"])
@@ -151,8 +170,11 @@ func (g *github) run(args []string) error {
 		if r != nil {
 			return fmt.Errorf("fake gh: a release for %s exists", tag)
 		}
-		if flags["--verify-tag"] == "true" && !slices.Contains(g.Tags, tag) {
-			return fmt.Errorf("fake gh: tag %s does not exist", tag)
+		if !slices.Contains(g.Tags, tag) {
+			if flags["--verify-tag"] == "true" {
+				return fmt.Errorf("fake gh: tag %s does not exist", tag)
+			}
+			g.Tags = append(g.Tags, tag)
 		}
 		notes, err := os.ReadFile(flags["--notes-file"])
 		if err != nil {
@@ -192,6 +214,9 @@ func (g *github) run(args []string) error {
 			}
 			r.Assets[name] = string(b)
 		}
+		if g.Meanwhile != nil {
+			g.Releases, g.Meanwhile = append(g.Releases, g.Meanwhile), nil
+		}
 	case "download":
 		if len(r.Assets) == 0 {
 			return fmt.Errorf("fake gh: no assets to download")
@@ -202,17 +227,35 @@ func (g *github) run(args []string) error {
 			}
 		}
 	case "edit":
+		published := r.Draft && flags["--draft"] == "false"
 		if v, ok := flags["--draft"]; ok {
 			r.Draft = v == "true"
 		}
 		if v, ok := flags["--prerelease"]; ok {
 			r.Pre = v == "true"
 		}
-		if v, ok := flags["--latest"]; ok {
-			r.Latest = v == "true"
+		latest, given := flags["--latest"]
+		if latest == "true" || !given && published && !r.Pre {
+			for _, other := range g.Releases {
+				other.Latest = false
+			}
+			r.Latest = true
+		} else if given {
+			r.Latest = false
 		}
 	}
 	return nil
+}
+
+// called counts the calls of a release command so far.
+func (g *github) called(verb string) int {
+	n := 0
+	for _, c := range g.Calls {
+		if strings.Fields(c)[1] == verb {
+			n++
+		}
+	}
+	return n
 }
 
 // jq prints what the script's expression makes of v, as gh's --jq does.
@@ -410,10 +453,52 @@ func TestAPublicReleaseThatDiffersStopsTheRun(t *testing.T) {
 			if !strings.Contains(out, c.want) || !strings.Contains(out, "public already") {
 				t.Errorf("want %q named, got:\n%s", c.want, out)
 			}
+			// "Re-run all jobs" replaced the attested files: the way on is
+			// to finish the release as it stands.
+			for _, say := range []string{
+				"The public release stands", "this run changed nothing",
+				"scripts/release.py finish v1.0.0 --no-wait", "zaentrum/zaentrum",
+			} {
+				if !strings.Contains(out, say) {
+					t.Errorf("want %q said, got:\n%s", say, out)
+				}
+			}
+			if strings.Contains(out, "re-run") {
+				t.Errorf("advises a re-run:\n%s", out)
+			}
 			if w := g.writes(); len(w) != 0 {
 				t.Errorf("changed something: %q", w)
 			}
 		})
+	}
+}
+
+// A repository has more releases than gh lists unasked, and the one looked for
+// can be the oldest.
+func TestAReleaseBehindManyOthersIsFound(t *testing.T) {
+	dir, files := built(t, "one")
+	g := &github{Tags: []string{"v1.0.0"}, Releases: []*release{public("v1.0.0", files)}}
+	for i := 1; i <= 30; i++ {
+		g.Releases = append(g.Releases, public(fmt.Sprintf("v1.0.0-rc.%d", i), nil))
+	}
+	out, err := publish(t, g, "v1.0.0", dir)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if w := g.writes(); len(w) != 0 {
+		t.Errorf("changed something: %q", w)
+	}
+}
+
+func TestAMissingTagMakesNoRelease(t *testing.T) {
+	dir, _ := built(t, "one")
+	g := &github{}
+	out, err := publish(t, g, "v1.0.0", dir)
+	if err == nil {
+		t.Fatalf("the run passed:\n%s", out)
+	}
+	if len(g.Releases) != 0 || len(g.Tags) != 0 {
+		t.Errorf("made a release or a tag: %+v, tags %q", g.Releases, g.Tags)
 	}
 }
 

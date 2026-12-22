@@ -51,6 +51,37 @@ func TestLatestStaysOnTheHighestRelease(t *testing.T) {
 	}
 }
 
+// Another tag's run can publish while this one uploads and reads back.
+func TestANewerReleasePublishedMeanwhileKeepsLatest(t *testing.T) {
+	dir, _ := built(t, "one")
+	newer := public("v1.1.0", nil)
+	newer.Latest = true
+	g := &github{Tags: []string{"v1.0.0"}, Meanwhile: newer}
+	out, err := publish(t, g, "v1.0.0", dir)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if r := g.release("v1.0.0"); r.Draft || r.Latest {
+		t.Errorf("want v1.0.0 public and not latest, got %+v", r)
+	}
+	if !g.release("v1.1.0").Latest {
+		t.Errorf("v1.1.0 is no longer latest")
+	}
+}
+
+// Without the second list, latest cannot be told: the release is not published.
+func TestAListThatFailsBeforePublishingLeavesADraft(t *testing.T) {
+	dir, _ := built(t, "one")
+	g := &github{Tags: []string{"v1.0.0"}, Fail: "second list"}
+	out, err := publish(t, g, "v1.0.0", dir)
+	if err == nil {
+		t.Fatalf("the run passed:\n%s", out)
+	}
+	if r := g.release("v1.0.0"); r == nil || !r.Draft {
+		t.Errorf("want a draft, got %+v", r)
+	}
+}
+
 func TestACandidatePublishedAsAFullReleaseStopsTheRun(t *testing.T) {
 	dir, files := built(t, "one")
 	g := &github{Tags: []string{"v1.0.0-rc.1"}, Releases: []*release{{Tag: "v1.0.0-rc.1", Assets: files}}}

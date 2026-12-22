@@ -77,10 +77,15 @@ differences() {
   done
 }
 
-# Every release, drafts too: a list that cannot be read ends the run here,
-# rather than passing for "no release yet".
-all=$(gh release list --limit 1000 --json tagName,isDraft,isPrerelease \
-  --jq '.[] | "\(.tagName) \(.isDraft) \(.isPrerelease)"')
+# Every release, drafts too: tag, draft, pre-release.
+releases() {
+  gh release list --limit 1000 --json tagName,isDraft,isPrerelease \
+    --jq '.[] | "\(.tagName) \(.isDraft) \(.isPrerelease)"'
+}
+
+# A list that cannot be read ends the run here, rather than passing for "no
+# release yet".
+all=$(releases)
 mine=$(printf '%s\n' "$all" | awk -v tag="$tag" '$1 == tag')
 [ "$(printf '%s\n' "$mine" | grep -c .)" -le 1 ] ||
   fail "more than one release for $tag: delete all but one, then run again"
@@ -99,8 +104,8 @@ if [ "$draft" != true ]; then
   if [ -n "$found" ]; then
     printf '%s\n' "$found" >&2
     fail "release $tag is public already and its files are not the ones this run built and attested" \
-      "($(printf '%s\n' "$found" | paste -s -d ';' -)). Nothing changed. A new build gives other bytes:" \
-      "re-run only the failed jobs of the run that published it, or release a new version."
+      "($(printf '%s\n' "$found" | paste -s -d ';' -)). The public release stands and this run changed nothing:" \
+      "finish the release with scripts/release.py finish $tag --no-wait of zaentrum/zaentrum."
   fi
   if [ "$prerelease" = true ] && [ "$marked" != true ]; then
     fail "release $tag holds these files but is not marked as a pre-release: gh release edit $tag --prerelease"
@@ -128,9 +133,11 @@ found=$(differences) || fail "could not read the release $tag: it stays a draft"
     "($(printf '%s\n' "$found" | paste -s -d ';' -))"
 
 # Latest is the highest full release: a tag that is run again after a newer
-# release does not take latest back.
+# release does not take latest back. The releases are listed again, as a newer
+# one may have been published meanwhile.
 latest=false
 if [ "$prerelease" = false ]; then
+  all=$(releases) || fail "could not list the releases: $tag stays a draft"
   newest=$({
     printf '%s\n' "$all" | awk '$2 == "false" && $3 == "false" && $1 !~ /-/ { print $1 }'
     echo "$tag"
