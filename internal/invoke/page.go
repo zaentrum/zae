@@ -16,7 +16,9 @@ import (
 //
 //   - where the page names a total, there are more while fewer rows are
 //     printed than it counts;
-//   - where it names a next, there are more while the answer gives a cursor;
+//   - where it names a next, there are more while the answer gives a cursor,
+//     also beside a total, which then only says how many there are in all
+//     (unless the page starts by offset: the total decides then);
 //   - where it names neither, zae asks for one row more than it prints, and
 //     there are more where that row comes. The next page starts after the
 //     last row printed, and --all stops at a page that brings no row more.
@@ -137,12 +139,13 @@ func (r *run) list() int {
 		}
 		rows = append(rows, got...)
 		before := cursor
-		switch {
-		case page.Total != "":
+		if page.Total != "" {
 			total = at(ans.value, page.Total)
 			count, ok := number(total)
 			more = ok && float64(len(rows)) < count
-		case page.Next != "":
+		}
+		// A page with a cursor is followed by it, a total beside it or not.
+		if page.Next != "" && (page.Total == "" || page.Offset == "") {
 			next := at(ans.value, page.Next)
 			more, cursor = holdsValue(next), encode(next)
 		}
