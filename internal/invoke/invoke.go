@@ -328,20 +328,27 @@ func (r *run) refusal(e *errRefused) string {
 	}
 	return e.line(func(text string) string {
 		s := []rune(r.oneLine(text))
-		if len(s) > maxRefusal {
+		switch {
+		case len(s) == 0:
+			return r.said(text)
+		case len(s) > maxRefusal:
 			return fmt.Sprintf("%s… (cut: the refusal is %d characters long)", string(s[:maxRefusal]), len(s))
 		}
 		return string(s)
 	})
 }
 
-// redact takes every secret input's value out of a text zae is about to
-// write, in each form a service may say it back in.
+// redact takes every secret input's value, and the bearer of the sign-in, out
+// of a text zae is about to write, in each form a service may say it back in.
 func (r *run) redact(text string) string {
-	if r.in == nil {
-		return text
+	var secrets []string
+	if r.in != nil {
+		secrets = r.in.secrets()
 	}
-	for _, secret := range r.in.secrets() {
+	if r.c != nil {
+		secrets = append(secrets, r.c.sent...)
+	}
+	for _, secret := range secrets {
 		for _, form := range secretForms(secret) {
 			text = strings.ReplaceAll(text, form, "set")
 		}

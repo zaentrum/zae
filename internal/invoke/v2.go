@@ -333,11 +333,14 @@ func (r *run) planAllows() bool {
 	if b := confirm.Bind; b != nil {
 		// Without it the change would go to whatever the words of the line
 		// stand for by then.
+		ok := false
 		switch id := at(r.plan, b.Plan).(type) {
-		case string, json.Number:
-			r.bound = word(id)
+		case string:
+			r.bound, ok = id, boundID.MatchString(id)
+		case json.Number:
+			r.bound, ok = id.String(), boundNumber.MatchString(id.String())
 		}
-		if !boundID.MatchString(r.bound) {
+		if !ok {
 			errf("failed: %s sends what its plan was about with the change, and the plan's answer holds no id at %s; nothing was sent", r.name(), b.Plan)
 			return false
 		}

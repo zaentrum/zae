@@ -119,6 +119,21 @@ func TestTheQuestionIsStrongerWhereThePlanSaysSo(t *testing.T) {
 	}
 }
 
+// zae#36: a typeIf with an input asks for the value only while that input is
+// given, an answer that doesn't say included: without it nothing of what the
+// value is typed for goes.
+func TestATypeIfWithAnInputGoesByTheInputFirst(t *testing.T) {
+	command := removeCommand(`, "type": {"plan": "title"}, "typeIf": {"path": "onlyCopies", "set": true, "with": "files"}`)
+	for args, want := range map[string]string{"--files": "type One to go on:", "--files=false": "go on? [y/N]"} {
+		f := planned(t, command, `{"title": "One"}`)
+		person(t, "\n")
+		if _, out, errs := f.zae(t, "sample", "remove", "7", args); !strings.Contains(out, want) {
+			t.Errorf("%s: want %q: %q %q", args, want, out, errs)
+		}
+		f.only(t, planRoute)
+	}
+}
+
 // zae#36: a plan can end the command. It is shown, nothing is asked and
 // nothing sent, with --yes and with --json too; and its other answers ask as
 // ever.
@@ -227,6 +242,16 @@ func TestARefusalIsPrintedInFullWhereDeclared(t *testing.T) {
 	}
 	if errs := refusing(t, full, http.StatusBadGateway, "<html>"+long+"the end"); strings.Contains(errs, "the end") {
 		t.Errorf("a page is no sentence of the service's: %q", errs)
+	}
+	// The sign-in's bearer is no more printed than a secret input is, in full
+	// or cut.
+	for _, command := range []string{full, strings.Replace(full, `"refusal": "full", `, "", 1)} {
+		if errs := refusing(t, command, http.StatusConflict, `{"message": "asked with Bearer the-bearer, refused"}`); !strings.Contains(errs, "asked with Bearer set, refused") {
+			t.Errorf("the bearer is taken out of a refusal: %q", errs)
+		}
+	}
+	if errs := refusing(t, full, http.StatusConflict, `{"message": "\u001b\u0007\u202e"}`); !strings.Contains(errs, "HTTP 409: (empty body)") {
+		t.Errorf("a sentence of nothing but control characters says nothing: %q", errs)
 	}
 	errs := refusing(t, full, http.StatusConflict, `{"message": "`+strings.Repeat("x", maxRefusal+5)+`"}`)
 	if !strings.Contains(errs, fmt.Sprintf("… (cut: the refusal is %d characters long)", maxRefusal+5)) || len(errs) > maxRefusal+200 {

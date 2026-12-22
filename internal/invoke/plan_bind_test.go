@@ -102,7 +102,7 @@ func TestAnIDThatIsNoneEndsTheCommand(t *testing.T) {
 		code, out, errs := f.zae(t, "portal", append([]string{"people", "clear-code", "mia"}, args...)...)
 		return f, code, out, errs
 	}
-	for _, id := range []string{`null`, `""`, `" "`, `true`, `["a-1"]`, `{"a": 1}`, `"a b"`, `"a&note=x"`, `"a#b"`, `"a/b"`, `"../x"`, `"a%2fb"`, `"a?b"`,
+	for _, id := range []string{`null`, `1.5`, `1e5`, `1E400`, `-1`, `""`, `" "`, `true`, `["a-1"]`, `{"a": 1}`, `"a b"`, `"a&note=x"`, `"a#b"`, `"a/b"`, `"../x"`, `"a%2fb"`, `"a?b"`,
 		`"a\r\nX-Other: 1"`, `"a\u001b[2J"`, `"a\n"`, `"\u202ea"`, `"é"`, `"` + strings.Repeat("a", 201) + `"`} {
 		for _, args := range [][]string{nil, {"--yes"}} {
 			f, code, out, errs := run(t, `{"displayName": "Mia", "id": `+id+`}`, args...)

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -107,6 +108,10 @@ type spec struct {
 // boundID is the form of an id a bind sends: printable, without a space or a
 // character an address gives a meaning of its own, and escaped all the same.
 var boundID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@=+-]{0,199}$`)
+
+// boundNumber is the form of one that is a number: its digits, as a service
+// could read 1e5 or 1.0 as another id than it is written.
+var boundNumber = regexp.MustCompile(`^[0-9]{1,200}$`)
 
 // build fills a declared call with the inputs.
 //
@@ -524,6 +529,9 @@ type caller struct {
 	// bearer: the calls carry the caller's sign-in. False for a command of
 	// the role none, whose route takes no sign-in.
 	bearer bool
+	// sent are the bearers its calls carried, for whoever prints what a
+	// service said back: more than one where the sign-in was renewed.
+	sent []string
 	// timeout is how long one call may take.
 	timeout time.Duration
 	client  *http.Client
@@ -573,6 +581,9 @@ func (c *caller) request(ctx context.Context, cl *call, accept string) (*http.Re
 	if c.bearer {
 		if err := instance.Authorize(ctx, req, c.t.base); err != nil {
 			return nil, &errNoSession{err}
+		}
+		if tok := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer "); tok != "" && !slices.Contains(c.sent, tok) {
+			c.sent = append(c.sent, tok)
 		}
 	}
 	return req, nil
