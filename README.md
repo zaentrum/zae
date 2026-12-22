@@ -150,6 +150,9 @@ holds every command to the rules whoever wrote the document:
 - A call goes to the instance's own origin: a platform service's at the base
   the document names for it, and only for a service it marks `platform`; an
   addon's through the portal's app proxy, under its own key.
+- **`portal`, `catalog` and `chino` are the platform's services.** A service of
+  one of these names that the document does not mark `platform` is not run:
+  `zae` says so and exits `3`.
 - **No redirect is followed** — the call, the reads of its plan and its wait,
   its stream, a file, a check, and the question to discovery itself. A 3xx is
   the service's refusal.

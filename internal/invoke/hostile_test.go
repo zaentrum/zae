@@ -56,7 +56,7 @@ func TestRC23AnAddonThatNamesABaseIsNotRun(t *testing.T) {
 // platform's, or nothing.
 func TestRC23AnAddonCalledByAPlatformServicesNameIsNotRun(t *testing.T) {
 	const cmd = `{"name": "people", "summary": "", "method": "GET", "path": "/api/people"}`
-	for _, name := range []string{"portal", "catalog", "backup", "machine"} {
+	for _, name := range []string{"portal", "catalog", "chino", "backup", "machine"} {
 		for where, doc := range map[string]string{
 			"a document of version 2": document(addon(name, cmd)),
 			// As a portal-api older than version 2 answers: version 1, and

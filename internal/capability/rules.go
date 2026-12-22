@@ -111,7 +111,7 @@ func (e *RuleError) subject() string {
 
 // platformNames are the names of the platform's own services. A service so
 // called is run only where the document marks it platform.
-var platformNames = map[string]bool{"portal": true, "catalog": true}
+var platformNames = map[string]bool{"portal": true, "catalog": true, "chino": true}
 
 // keptWords are the words zae keeps for commands of its own: those a zae of
 // version 1 keeps, and those only a newer one does. No declared service is
