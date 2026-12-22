@@ -29,7 +29,7 @@ func TestAllAsksForTheLargestPageDeclared(t *testing.T) {
 		args       []string
 		want       string
 	}{
-		{"by offset alone", largest, []string{"--all"}, "limit=5&offset=0 limit=5&offset=4"},
+		{"by offset alone", largest, []string{"--all"}, "limit=4&offset=0 limit=4&offset=3 limit=4&offset=6"},
 		{"--limit beside it", largest, []string{"--all", "--limit", "3"}, "limit=4&offset=0 limit=4&offset=3 limit=4&offset=6"},
 		{"without --all", largest, nil, "limit=3&offset=0"},
 		{"no largest page", `{"size": "limit", "offset": "offset", "default": 3}`, []string{"--all"},

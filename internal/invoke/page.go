@@ -12,8 +12,8 @@ import (
 //
 // A list prints as many rows as its page declares; --limit sets how many,
 // and --all follows every page — without --limit in pages of the page's max,
-// where it names one. After the rows zae prints the count of all where the
-// page names a total, or that there are more:
+// where it names one and a size input. After the rows zae prints the count of
+// all where the page names a total, or that there are more:
 //
 //   - where the page names a total, there are more while fewer rows are
 //     printed than it counts;
@@ -23,6 +23,7 @@ import (
 //   - where it names neither, zae asks for one row more than it prints, and
 //     there are more where that row comes. The next page starts after the
 //     last row printed, and --all stops at a page that brings no row more.
+//     --all asks for no more than the max, and prints one row less.
 //
 // --all makes the command's call once for each page, so it is taken only for
 // a command whose call is a read (ownFlagsFit), and it reads allPages pages
@@ -97,9 +98,18 @@ func (r *run) list() int {
 	if n <= 0 {
 		n = pageDefault
 	}
-	// --all in the largest pages the command declares: the fewest calls.
-	if own.all && page.Max > 0 {
+	// Without a total and without a cursor, one row more than is printed
+	// says whether there are more.
+	probe := page.Total == "" && page.Next == ""
+	// --all in the largest pages the command declares: the fewest calls. Only
+	// where the page has a size input to ask with; and the row more is asked
+	// for inside the max, as a service that takes no more would answer a page
+	// that looks like the last.
+	if own.all && page.Size != "" && page.Max > 1 {
 		n = most
+		if probe && n+1 > page.Max {
+			n = page.Max - 1
+		}
 	}
 	if own.given["limit"] {
 		n = own.limit
@@ -107,9 +117,6 @@ func (r *run) list() int {
 	if n > most {
 		n = most
 	}
-	// Without a total and without a cursor, one row more than is printed
-	// says whether there are more.
-	probe := page.Total == "" && page.Next == ""
 	size := n
 	if probe {
 		size++
