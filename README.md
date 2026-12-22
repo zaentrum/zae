@@ -540,6 +540,40 @@ the platform reports 1.5.0, and every workload the operator manages is ready
   its workloads at all (it is not running in a cluster), has no operator for
   what needs one, or runs no workload by that name.
 
+## Restoring a backup — `zae backup restore`
+
+```sh
+zae backup restore --url https://media.example.org                        # the backups on the claim
+zae backup restore 2026-12-20T00-00-00Z --url https://media.example.org --wait
+zae backup restore 2026-12-20T00-00-00Z --url https://media.example.org --yes --wait --timeout 1h
+```
+
+A restore sets the platform's databases back to a backup: everything written
+since it was made is lost, and the library's files are not touched. It is
+compiled into zae, as a restore stops portal-api, which declares every other
+command, and the identity provider.
+
+- **Without a name** it has the backups' claim read, waits 2 minutes at most,
+  and lists the backups, the newest first. It restores nothing, and takes no
+  flag but `--url`.
+- **With a name** it says what the restore does and asks for the platform's
+  name, the one it is reached at, to be typed. Any other name, an empty line
+  included, ends with `nothing changed` and exit `1`. A script gives `--yes`;
+  without a terminal and without it, nothing is sent and zae exits `2`.
+- A backup of a newer release is never restored. One whose version cannot be
+  compared with the platform's takes `--any-version`.
+- **`--wait`** asks every 10 seconds, for `--timeout` (default `30m`), prints
+  one line while the platform is down, and then how this restore ended:
+  `restored from …`, or the restore's message whole, with exit `1`. No answer
+  ends the wait, from the platform or from the identity provider.
+- **The sign-in** may go with the restore: a session written after the backup
+  was made is gone. zae says so only once the platform is back, asks to sign in
+  again and exits `4`. With `ZAE_TOKEN`, which zae cannot renew, a refusal that
+  lasts 2 minutes is taken as that.
+- Exit codes follow the contract below: `3` means a portal-api without the
+  routes for backups; `1` also a platform that is not run by the operator, or
+  whose databases are external.
+
 ## First-run setup — `zae setup`
 
 A fresh platform has a first-run checklist: the launchpad shows it to an
@@ -848,6 +882,7 @@ still wins, for service accounts and CI.
 | `zae platform` in direct mode (no operator resource) | 🔶 built against the portal's operator console, as the console behaves without an operator |
 | `zae login` / `logout` / `whoami` (device grant with PKCE, refresh, per-instance sessions) | 🔶 built; needs a portal-api that advertises `auth` and an operator-created public client. `whoami` asking the instance — its subject and expiry too — runs against a live one; `logout` revoking at the issuer (RFC 7009) is built against the issuer's metadata |
 | `zae debug logs` / `events` / `bundle` (the portal's debug console) | ✅ `logs` — pods by their owner, `--follow` by `sinceTime` — and `events` run against a live instance; `bundle` is built against the portal's support bundle |
+| `zae backup restore` | 🔶 built against portal-api's routes for backups; not run against a live instance |
 | `zae setup` (the first-run checklist) | 🔶 the checklist runs against a live instance; `metadata`, `scan`, `pipeline`, `done` and `reopen` are built against the portal's setup API and the operator console's pipeline switch |
 | `events tail`, journey smoke tests, `addon lint` | 🧭 next — discovery and login are in place |
 

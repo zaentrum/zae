@@ -7,7 +7,8 @@
 //     with --sign-in also uses the platform the way a person does — the check
 //     the platform runs on itself after every update), signing in (login),
 //     adding addons (addon), reading the platform's logs (debug), working
-//     through a fresh platform's first-run checklist (setup). These ship
+//     through a fresh platform's first-run checklist (setup), restoring a
+//     backup (backup). These ship
 //     in the binary because a service can only extend the CLI once it is
 //     running, and the moments you need doctor most are the moments nothing
 //     is. An addon cannot declare the command that installs it.
@@ -30,6 +31,7 @@ import (
 
 	"github.com/zaentrum/zae/internal/addon"
 	"github.com/zaentrum/zae/internal/auth"
+	"github.com/zaentrum/zae/internal/backup"
 	"github.com/zaentrum/zae/internal/debug"
 	"github.com/zaentrum/zae/internal/doctor"
 	"github.com/zaentrum/zae/internal/exitcode"
@@ -66,6 +68,9 @@ Usage:
   zae debug logs <workload> --url https://… [--follow] [--since 10m]
                                                    a workload's container logs, redacted
   zae debug events|bundle …                        the event tap, the support bundle ('zae debug help')
+  zae backup restore --url https://…               the backups on the platform's claim
+  zae backup restore <name> --url https://… [--wait]
+                                                   restore one, typing the platform's name ('zae backup help')
   zae <service> <command…> --url https://… [arguments] [flags]
                                                    a command the instance declares; --help lists its inputs
   zae version
@@ -114,6 +119,10 @@ func main() {
 		// Static for the same reason: the platform's own version is what
 		// every declared command depends on, so it cannot be declared by one.
 		os.Exit(platform.Run(os.Args[2:]))
+	case "backup":
+		// Static because a restore stops what declares every other command,
+		// and has to be followed while nothing answers.
+		os.Exit(backup.Run(os.Args[2:]))
 	case "debug":
 		// Static like doctor: a platform's logs are read when something is
 		// wrong with it, which is when it may not be able to declare anything.

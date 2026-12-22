@@ -5,7 +5,8 @@ checks an instance from outside (`zae doctor`; with `--sign-in` it also signs in
 person does and uses the platform, reading only), signs in with the OAuth device grant
 (`zae login`), and drives the platform through portal-api's admin API: addons
 (`zae addon`), the platform's updates (`zae platform`), the first-run checklist
-(`zae setup`) and the debug console (`zae debug`). The commands that services and addons
+(`zae setup`), restoring a backup (`zae backup restore`) and the debug console
+(`zae debug`). The commands that services and addons
 declare it reads from the instance (`zae discover`, `zae <service> <command>`) and
 compiles in none. People and scripts run it against an instance; the operator runs its
 image, `ghcr.io/zaentrum/zae`, as the Job that verifies the platform after every update.
@@ -70,7 +71,7 @@ Put the address of the reference demo
 or of your own instance in place of `https://media.example.org`; these two need no
 account. `doctor --sign-in` signs in as a person with `ZAE_DOCTOR_USER` and
 `ZAE_DOCTOR_PASSWORD`, or else uses the bearer the other commands send. `addon`,
-`platform`, `setup` and `debug` need an admin's bearer: `ZAE_TOKEN` when it is set, else
+`platform`, `setup`, `backup` and `debug` need an admin's bearer: `ZAE_TOKEN` when it is set, else
 the session `zae login --url …` stored in `~/.config/zae/credentials.json` (under
 `$XDG_CONFIG_HOME` when that is set). There are no recorded answers outside the tests.
 
