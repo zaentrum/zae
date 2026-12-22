@@ -2,7 +2,6 @@ package debug
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -140,28 +139,13 @@ func (c *client) get(ctx context.Context, what, path string, limit int64) ([]byt
 	}
 }
 
-// jsonMessage is the message of a JSON {"error"|"message"} body, "" for any
-// other body.
-func jsonMessage(b []byte) string {
-	var j struct {
-		Error   string `json:"error"`
-		Message string `json:"message"`
-	}
-	if json.Unmarshal(b, &j) != nil {
-		return ""
-	}
-	if j.Error != "" {
-		return j.Error
-	}
-	return j.Message
-}
-
 // excerpt is the instance's own message, trimmed for one line. portal-api
-// answers errors as plain text; a JSON {"error"|"message"} body is unwrapped.
+// answers errors as plain text; of a JSON refusal it is what instance.Said
+// reads.
 func excerpt(b []byte) string {
 	s := strings.TrimSpace(string(b))
-	if j := jsonMessage(b); j != "" {
-		s = j
+	if said := instance.Said(b); said != "" {
+		s = said
 	}
 	if len(s) > 300 {
 		s = s[:300] + "…"

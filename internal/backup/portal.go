@@ -84,27 +84,10 @@ type answer struct {
 	body   []byte
 }
 
-// refusal reads portal-api's refusal: a case, and its sentence.
-func (a answer) refusal() (name, sentence string) {
-	var j struct {
-		Error   string `json:"error"`
-		Message string `json:"message"`
-	}
-	if json.Unmarshal(a.body, &j) != nil {
-		return "", ""
-	}
-	return j.Error, j.Message
-}
-
-// words is what the instance said, whole: a refusal's sentence before the name
-// of its case, else the body.
+// words is what the instance said, whole: what a refusal says, else the body.
 func (a answer) words() string {
-	name, sentence := a.refusal()
-	switch {
-	case sentence != "":
-		return printable(sentence)
-	case name != "":
-		return printable(name)
+	if said := instance.Said(a.body); said != "" {
+		return printable(said)
 	}
 	s := strings.TrimSpace(string(a.body))
 	if s == "" {
@@ -204,7 +187,7 @@ func (c *client) call(ctx context.Context, method, path string, in any) (a answe
 // refused words an answer that is not the one asked for, and its exit code.
 // asked is true for a request that changes something.
 func (c *client) refused(what string, a answer, asked bool) int {
-	name, _ := a.refusal()
+	name, _ := instance.Refusal(a.body)
 	switch s := a.status; {
 	case s == http.StatusUnauthorized || s == http.StatusForbidden:
 		errf("forbidden: %s answered %d — %s", c.base, s, instance.ForbiddenHint(c.base, adminNeed))

@@ -286,19 +286,12 @@ func read(ctx context.Context, c *client) (*Doc, json.RawMessage, error) {
 }
 
 // excerpt is the instance's own message, trimmed for one line. portal-api
-// answers errors as plain text; a JSON {"error"|"message"} body is unwrapped.
+// answers errors as plain text; of a JSON refusal it is what instance.Said
+// reads.
 func excerpt(b []byte) string {
 	s := strings.TrimSpace(string(b))
-	var j struct {
-		Error   string `json:"error"`
-		Message string `json:"message"`
-	}
-	if json.Unmarshal(b, &j) == nil {
-		if j.Error != "" {
-			s = j.Error
-		} else if j.Message != "" {
-			s = j.Message
-		}
+	if said := instance.Said(b); said != "" {
+		s = said
 	}
 	if len(s) > 300 {
 		s = s[:300] + "…"
