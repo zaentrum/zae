@@ -413,7 +413,8 @@ func TestASignInThatWentWithTheRestore(t *testing.T) {
 	f.refresh = []reply{invalid}
 	f.after = []reply{f.restored("mine", "Succeeded", "")}
 	code, out, errs := f.run("", false, "restore", wholeSet, "--yes", "--wait")
-	want(t, code, exitcode.Undetermined, out+errs, "restored from "+wholeSet, signInGone)
+	want(t, code, exitcode.Undetermined, out+errs, "restored from "+wholeSet,
+		"The platform is back, and this sign-in is gone with the restore. Sign in again with zae login, then run zae backup restore to see how it went.")
 }
 
 // A portal-api that has just started refuses every bearer until it has

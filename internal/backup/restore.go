@@ -19,7 +19,7 @@ import (
 
 // signInGone is what a person is told whose session was written after the
 // backup was made.
-const signInGone = "The platform is back, and this sign-in is gone with the restore. Sign in again with zae login, then run zae portal backups to see how it went."
+const signInGone = "The platform is back, and this sign-in is gone with the restore. Sign in again with zae login, then run zae backup restore to see how it went."
 
 const downLine = "the platform is down while it restores…"
 
