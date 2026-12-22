@@ -607,6 +607,9 @@ https://media.example.org — first-run setup · 2 of 4 steps done
                read: https://github.com/zaentrum/zaentrum/blob/main/docs/self-hosting.md#the-admin-console
   marked done  no — the launchpad shows this checklist to admins until it is
                next, once you are done: zae setup done --url https://media.example.org
+  backups      3
+  last backup  2026-10-03 00:00 UTC
+  moving from another machine? zae backup restore --url https://media.example.org lists the backups on its claim, and zae backup restore <name> --url https://media.example.org restores one
 
 $ zae setup metadata --tmdb-key-file ~/tmdb.token --url https://media.example.org
 https://media.example.org — the catalog's TMDB key
@@ -626,6 +629,13 @@ set the TMDB key on https://media.example.org
 | `zae setup done --url …` | marks setup done, so the launchpad stops showing the checklist |
 | `zae setup reopen --url …` | shows it again |
 
+- **Starting from a backup.** The checklist's last step is followed by the
+  question whether to move from another machine, with `zae backup restore`,
+  where the instance's discovery declares `portal.backups`. Before it stand
+  `backups`, the number of whole backups the portal lists, and `last backup`,
+  when the newest was made; `unknown` where they could not be read. zae
+  restores nothing and asks nothing here, and does not have the backups'
+  claim read: `zae backup restore` does. `--json` leaves all of it out.
 - **The key never travels on the command line.** There is no flag that takes
   it: an argument would be kept in shell history and shown in the process
   list. An argument that may be the key is refused without being repeated —

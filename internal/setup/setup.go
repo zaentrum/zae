@@ -64,6 +64,8 @@ scan), processing (the media pipeline and its workers), devices (https, which
 phones and TVs sign in over) and people (accounts, which nothing here checks).
 The portal reads each step live from where it is configured; zae prints each
 one's state and what to do next. --json prints the portal's own document.
+Where the instance offers backups, the checklist ends with how many there are,
+when the last was made, and zae backup restore; it restores nothing.
 
 metadata sets the catalog's TMDB key: TMDB's API read access token (v4, it
 starts with eyJ). It is read from a file, or from stdin — asked for without
@@ -156,7 +158,8 @@ func checklist(args []string) int {
 	if code != exitcode.OK {
 		return code
 	}
-	d, raw, err := read(context.Background(), newClient(base))
+	c := newClient(base)
+	d, raw, err := read(context.Background(), c)
 	if err != nil {
 		return fail(err)
 	}
@@ -167,6 +170,7 @@ func checklist(args []string) int {
 		return exitcode.OK
 	}
 	renderChecklist(stdout, base, d, now())
+	restoreOffer(context.Background(), c, stdout)
 	return exitcode.OK
 }
 
