@@ -94,6 +94,16 @@ declares, and what the portal leaves out — is
 - **Its inputs** are flags named after them in kebab-case, `--display-name`,
   and arguments. `--help` lists them with their lines. A command of version 1
   takes `--arg name=value`, `--query name=value` and `--data '{…}'` instead.
+- **A change needs something to change.** A command's options are the inputs a
+  line may leave out: not required and no part of its path. The descriptor's
+  `needsOption`, on a command, says what a line without any of them does:
+  `true` refuses it, `false` runs it, as for a command that means something
+  bare. Where the descriptor says nothing, a `PATCH` whose call would hold
+  nothing — its body and the query of its path have no fixed value, and no
+  input is sent by default or because it is required — is refused, and every
+  other command runs. The refusal names the options and exits `2`, before
+  anything is read, asked or sent. A portal-api that does not pass
+  `needsOption` on, and a zae older than it, leave the word out of account.
 - **A command that changes something shows its plan and asks**: the instance,
   what the command does, each input with its value, and the answer of its
   plan; then `go on? [y/N]`, or the value that has to be typed. `--yes` goes

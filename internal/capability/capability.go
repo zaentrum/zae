@@ -57,6 +57,12 @@ type Command struct {
 	// Timeout is how long one call may take; for an answer that is a file,
 	// how long it may go without a byte.
 	Timeout Duration `json:"timeout,omitempty"`
+	// NeedsOption says whether the command is refused when a line gives
+	// none of its options: true where it changes nothing without one,
+	// false where it means something bare. Left out, zae goes by the call:
+	// a PATCH that would hold nothing is refused, and every other command
+	// runs. A zae older than it runs the command either way.
+	NeedsOption *bool `json:"needsOption,omitempty"`
 
 	// Unreadable says why zae could not read what the command declares, ""
 	// where it could. Such a command is named and never run: what it

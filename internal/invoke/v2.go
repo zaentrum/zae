@@ -18,7 +18,8 @@ import (
 // asked or sent for a command zae will not run:
 //
 //  1. the command is held to the rules of whose descriptor it is;
-//  2. the line is held to the command: its flags, its inputs;
+//  2. the line is held to the command: its flags, its inputs, and for a
+//     change that at least one option was given (options.go);
 //  3. a command that asks, with no terminal to ask on and no --yes, ends
 //     here, before a secret or a file is read;
 //  4. the inputs are read: the files and secrets the line names;
@@ -36,6 +37,10 @@ func (r *run) version2() int {
 	}
 	if err := r.ownFlagsFit(); err != nil {
 		return fail(err)
+	}
+	if err := nothingToChange(r.cmd, r.cl); err != nil {
+		// Named with its service, as every other line about a command.
+		return fail(usagef("%s %s", r.svc.Service, err.Error()))
 	}
 	asks := r.cmd.Confirm != nil && !own.yes
 	if asks && !stdinIsTerminal() {
