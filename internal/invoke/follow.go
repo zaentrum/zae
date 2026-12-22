@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -258,7 +259,9 @@ func (r *run) readAgain(part *capability.Output, f *capability.Follow, seen map[
 // `until` doesn't hold, `failed` isn't read, so what an earlier run left
 // doesn't end the wait for the one asked for now. At its limit, or at
 // --timeout, it prints where it stood and ends with exit 4. A read that gets
-// no answer is made again.
+// no answer is made again. What it prints of a read is held to the call's
+// answer as `until` is, so that a part of it may require that the read
+// answers the request asked for, which where the time is up it doesn't.
 func (r *run) waitFor(called *answer) int {
 	w, own := r.cmd.Wait, &r.cl.own
 	r.print(r.cmd.Output, called)
@@ -267,7 +270,7 @@ func (r *run) waitFor(called *answer) int {
 	}
 	deadline := time.Now().Add(waitLimit(w, own))
 	until, failed := ofAnswer(w.Until, called.value), ofAnswer(w.Failed, called.value)
-	out := r.outputOf(w.Output, w.As)
+	out := answeredOutput(r.outputOf(w.Output, w.As), called.value)
 
 	var last *answer
 	for {
@@ -346,5 +349,27 @@ func ofAnswer(w *capability.When, answer any) *capability.When {
 		return filled
 	}
 	out.Is, out.Not = put(w.Is), put(w.Not)
+	return &out
+}
+
+// answeredOutput is an output with every when in it put through ofAnswer:
+// its sentences', its lines of a label and a value's and its sections'. o is
+// left as it is declared, as with as it is another command's output.
+func answeredOutput(o *capability.Output, answer any) *capability.Output {
+	if o == nil {
+		return nil
+	}
+	out := *o
+	out.Lines, out.Fields, out.Sections = slices.Clone(o.Lines), slices.Clone(o.Fields), slices.Clone(o.Sections)
+	for i := range out.Lines {
+		out.Lines[i].When = ofAnswer(out.Lines[i].When, answer)
+	}
+	for i := range out.Fields {
+		out.Fields[i].When = ofAnswer(out.Fields[i].When, answer)
+	}
+	for i := range out.Sections {
+		sec := &out.Sections[i]
+		sec.When, sec.Output = ofAnswer(sec.When, answer), *answeredOutput(&sec.Output, answer)
+	}
 	return &out
 }

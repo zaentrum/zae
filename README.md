@@ -121,7 +121,10 @@ declares, and what the portal leaves out — is
   no flag of the command — a word, a `--`, a flag it does not have — is a
   usage error, exit `2`, and is not repeated.
 - **`--follow`** keeps a command's stream open until Ctrl-C; **`--wait`**
-  stays until what the command waits for holds, at most `--timeout`. A stream
+  stays until what the command waits for holds, at most `--timeout`. What it
+  prints then may say how a run ended only of the run asked for: a `when` of
+  the wait's output may name `{answer.<path>}`, a value of the call's own
+  answer. A stream
   that breaks is opened again. Where it ends at once — within 5 seconds,
   before an event — five times in a row, zae gives up, with exit `1`.
 

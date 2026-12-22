@@ -325,7 +325,8 @@ type Wait struct {
 	// Failed is a path and the values that end the wait as failed, read only
 	// on the read where Until holds.
 	Failed *When `json:"failed,omitempty"`
-	// Output, or As, is what is printed of the read where the wait ends.
+	// Output, or As, is what is printed of the read where the wait ends, or
+	// its time is up. A when in it may name "{answer.<path>}" too.
 	Output *Output `json:"output,omitempty"`
 	As     string  `json:"as,omitempty"`
 	// Limit is how long it waits where --timeout says nothing.
