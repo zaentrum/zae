@@ -444,8 +444,8 @@ func TestRC23AFileNamedPartThatIsThereIsLeftAsItIs(t *testing.T) {
 
 // R.C23: --all follows every page of a list, up to a bound no list of the
 // platform comes near. A list that goes on past it — one whose service
-// always names one page more — is not cut: the command fails, says so, and
-// prints no table that would look whole.
+// always names one page more — is cut: what was read is printed, stderr says
+// that it is not the whole list, and the command fails.
 func TestRC23AllReadsAListToABoundAndNoFurther(t *testing.T) {
 	wasPages, wasRows := allPages, allRows
 	t.Cleanup(func() { allPages, allRows = wasPages, wasRows })
@@ -471,9 +471,9 @@ func TestRC23AllReadsAListToABoundAndNoFurther(t *testing.T) {
 	allPages, allRows = 5, 1000
 	f := instance(0)
 	code, out, errs := f.zae(t, "sample", "list", "--all")
-	if code != exitcode.Failed || out != "" ||
-		!strings.Contains(errs, "failed: sample list: the list goes on past what --all reads, 5 pages or 1000 rows; none of it was printed") {
-		t.Errorf("a list without an end: want exit 1, no table and the line that names the bound, got %d %q %q", code, out, errs)
+	if code != exitcode.Failed || out != "N\n1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n" ||
+		!strings.Contains(errs, "failed: sample list: the list goes on past what --all reads, 5 pages or 1000 rows; what is printed is not the whole list") {
+		t.Errorf("a list without an end: want exit 1, what was read and the line that names the bound, got %d %q %q", code, out, errs)
 	}
 	if n := f.count("GET", path); n != 5 {
 		t.Errorf("--all reads 5 pages and no further: %d", n)
@@ -482,7 +482,7 @@ func TestRC23AllReadsAListToABoundAndNoFurther(t *testing.T) {
 	// they are not the whole list.
 	f = instance(0)
 	code, out, errs = f.zae(t, "sample", "list", "--all", "--json")
-	if code != exitcode.Failed || strings.Count(out, `"rows"`) != 5 || !strings.Contains(errs, "what was printed is not the whole list") {
+	if code != exitcode.Failed || strings.Count(out, `"rows"`) != 5 || !strings.Contains(errs, "what is printed is not the whole list") {
 		t.Errorf("--json: want exit 1 and the line for it, got %d %q %q", code, out, errs)
 	}
 
@@ -490,7 +490,7 @@ func TestRC23AllReadsAListToABoundAndNoFurther(t *testing.T) {
 	allPages, allRows = 1000, 6
 	f = instance(0)
 	code, out, errs = f.zae(t, "sample", "list", "--all")
-	if code != exitcode.Failed || out != "" || !strings.Contains(errs, "1000 pages or 6 rows") || f.count("GET", path) != 3 {
+	if code != exitcode.Failed || out != "N\n1\n2\n3\n4\n5\n6\n" || !strings.Contains(errs, "1000 pages or 6 rows") || f.count("GET", path) != 3 {
 		t.Errorf("the rows' bound: want exit 1 after 3 pages, got %d %q %q after %d", code, out, errs, f.count("GET", path))
 	}
 

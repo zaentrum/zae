@@ -38,8 +38,9 @@ const (
 // allPages and allRows are the most --all reads: a list of the platform is
 // far below either, and a service that always names one page more does not
 // keep zae reading, and holding what it read, without an end. A list that
-// goes on past them is not cut: the command fails, and says so. Variables,
-// so that a test is small.
+// goes on past them is cut: what zae read is printed, stderr says that it is
+// not the whole list, and the command fails. Variables, so that a test is
+// small.
 var (
 	allPages = 1000
 	allRows  = 100000
@@ -116,6 +117,7 @@ func (r *run) list() int {
 		cursor json.RawMessage
 		total  any
 		more   bool
+		cut    bool
 	)
 	for pages := 1; ; pages++ {
 		cl, err := build(r.cmd, r.spec(), r.in, pageOf(page, size, len(rows), cursor), r.plan)
@@ -155,14 +157,8 @@ func (r *run) list() int {
 		if !own.all || !more || len(got) == 0 || !starts {
 			break
 		}
-		if pages >= allPages || len(rows) >= allRows {
-			printed := "none of it was printed"
-			if own.json || !first.json {
-				printed = "what was printed is not the whole list"
-			}
-			errf("failed: %s: the list goes on past what --all reads, %d pages or %d rows; %s. Narrow the list with its inputs",
-				r.name(), allPages, allRows, printed)
-			return exitcode.Failed
+		if cut = pages >= allPages || len(rows) >= allRows; cut {
+			break
 		}
 	}
 
@@ -176,9 +172,15 @@ func (r *run) list() int {
 		switch {
 		case page.Total != "" && total != nil:
 			outf("%d of %s", len(rows), word(total))
-		case more:
+		case more && !cut:
 			outf("more: --all lists them all")
 		}
+	}
+	// After the rows, so that it is the last thing read.
+	if cut {
+		errf("failed: %s: the list goes on past what --all reads, %d pages or %d rows; what is printed is not the whole list. Narrow the list with its inputs",
+			r.name(), allPages, allRows)
+		return exitcode.Failed
 	}
 	if own.follow {
 		return r.follow(part, rows)

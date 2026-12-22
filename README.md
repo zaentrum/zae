@@ -112,7 +112,8 @@ declares, and what the portal leaves out — is
   zae holds in memory it reads to a bound, and past it the command fails with
   the line that names the bound, exit `1`: 64 MiB of an answer that is no
   file, 1 MiB of one event of a stream, and with `--all` 1,000 pages or
-  100,000 rows.
+  100,000 rows. A list that goes on past those is printed as far as it was
+  read, and the line, on stderr, says that it is not the whole list.
 - **A file in** is read from the path typed for it, or from stdin for `-`,
   and named with its size before it is sent.
 - **A secret** never goes on the command line: `--password` alone asks for it
