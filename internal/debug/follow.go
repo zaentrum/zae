@@ -98,11 +98,6 @@ func refusesSinceTime(err error) bool {
 	return ok && ae.status == http.StatusBadRequest && strings.Contains(ae.said, "sinceTime")
 }
 
-// passing is a failure's sentence as a follow's note says it. A renewal that
-// got no answer ends a single read as forbidden; a follow that goes on was
-// not forbidden anything.
-func passing(msg string) string { return strings.TrimPrefix(msg, "forbidden: ") }
-
 // stopsAFollow reports whether a failure ends a follow: a refused bearer, or
 // an instance with nothing to read, does not get better by asking again. A
 // failure that passes may. A pod that went, or a container a pod no longer
@@ -166,7 +161,7 @@ func followLogs(s *session, c *client, name, container string, srcs []source, fi
 		case err != nil:
 			if ae, ok := asAPIError(err); ok && ae.msg != f.trouble {
 				f.trouble = ae.msg
-				note("%s — still following, trying again", passing(ae.msg))
+				note("%s — still following, trying again", ae.msg)
 			}
 			return nil, exitcode.OK, false
 		}
@@ -216,7 +211,7 @@ func followLogs(s *session, c *client, name, container string, srcs []source, fi
 		case err != nil:
 			if ae, ok := asAPIError(err); ok && ae.msg != listTrouble {
 				listTrouble = ae.msg
-				note("%s — still following the pods it listed before", passing(ae.msg))
+				note("%s — still following the pods it listed before", ae.msg)
 			}
 		default:
 			listTrouble = ""

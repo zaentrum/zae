@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,7 +12,6 @@ import (
 
 	"github.com/zaentrum/zae/internal/exitcode"
 	"github.com/zaentrum/zae/internal/instance"
-	"github.com/zaentrum/zae/internal/oidc"
 )
 
 const (
@@ -177,18 +175,13 @@ func (c *client) send(ctx context.Context, method, path, token string, in any) (
 	return answer{status: resp.StatusCode, body: raw}, nil
 }
 
-// bearer is the caller's, renewed where it has to be. A renewal the identity
-// provider gave no answer to has refused nothing.
+// bearer is the caller's, renewed where it has to be.
 func (c *client) bearer(ctx context.Context) (string, int) {
 	token, err := instance.Token(ctx, c.base)
-	var none *oidc.NoAnswerError
-	switch {
-	case errors.As(err, &none):
-		errf("undetermined: %v", err)
-		return "", exitcode.Undetermined
-	case err != nil:
-		errf("forbidden: %v", err)
-		return "", exitcode.Forbidden
+	if err != nil {
+		code, word := instance.SessionFailure(err)
+		errf("%s: %v", word, err)
+		return "", code
 	}
 	return token, exitcode.OK
 }

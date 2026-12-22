@@ -496,9 +496,13 @@ func Whoami(args []string) int {
 	if ctx.Err() != nil {
 		return interrupted()
 	}
-	if how == meNoSession {
+	switch how {
+	case meNoSession:
 		errf("forbidden: %s", said)
 		return exitcode.Forbidden
+	case meNotRenewed:
+		errf("undetermined: %s", said)
+		return exitcode.Undetermined
 	}
 	// Asking renews an expired session and writes it back: read what is
 	// stored now.

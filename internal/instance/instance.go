@@ -149,9 +149,8 @@ func expired(base string, cause error) error {
 }
 
 // Authorize attaches the caller's bearer for base. An error means zae HAS
-// credentials for this instance and could not make them usable; callers map
-// that onto the forbidden exit code, since it is an authentication problem
-// and not a failure of the command.
+// credentials for this instance and could not make them usable; SessionFailure
+// says what a command makes of it.
 func Authorize(ctx context.Context, req *http.Request, base string) error {
 	tok, err := Token(ctx, base)
 	if err != nil {

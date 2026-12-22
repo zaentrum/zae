@@ -95,11 +95,10 @@ func (r *run) follow(part *capability.Output, printed []any) int {
 	wait, opened, said, empty := reopenFirst, false, false, 0
 	for {
 		resp, err := r.c.open(r.s.ctx, stream, "text/event-stream")
-		var noAnswer *errNoAnswer
 		switch {
 		case r.s.interrupted():
 			return r.s.exitCode()
-		case errors.As(err, &noAnswer):
+		case passes(err):
 			// The stream is not there right now: opened again, soon.
 		case err != nil:
 			return r.failed(err, stream)
@@ -224,11 +223,10 @@ func (r *run) readAgain(part *capability.Output, f *capability.Follow, seen map[
 		return r.failed(err, nil), false
 	}
 	ans, err := r.c.send(r.s.ctx, cl)
-	var noAnswer *errNoAnswer
 	switch {
 	case r.s.interrupted():
 		return r.s.exitCode(), false
-	case errors.As(err, &noAnswer):
+	case passes(err):
 		return exitcode.OK, true // the next event reads again
 	case err != nil:
 		return r.failed(err, cl), false
@@ -274,11 +272,10 @@ func (r *run) waitFor(called *answer) int {
 	var last *answer
 	for {
 		ans, cl, err := r.read(w.Read)
-		var noAnswer *errNoAnswer
 		switch {
 		case r.s.interrupted():
 			return r.s.exitCode()
-		case errors.As(err, &noAnswer):
+		case passes(err):
 			// Made again.
 		case err != nil:
 			return r.failed(err, cl)

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zaentrum/zae/internal/exitcode"
 	"github.com/zaentrum/zae/internal/instance"
 )
 
@@ -79,6 +80,7 @@ const (
 	meRefused               // the instance does not accept this bearer (401/403)
 	meUnreachable           // no answer zae can read
 	meNoSession             // the stored session could not be renewed
+	meNotRenewed            // the renewal got no answer, so nothing was refused
 )
 
 // askMe asks the instance who a bearer is: token, or — when token is empty —
@@ -93,6 +95,9 @@ func askMe(ctx context.Context, base, token string) (m *me, how meOutcome, said 
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	} else if err := instance.Authorize(ctx, req, base); err != nil {
+		if code, _ := instance.SessionFailure(err); code == exitcode.Undetermined {
+			return nil, meNotRenewed, err.Error()
+		}
 		return nil, meNoSession, err.Error()
 	}
 	client := &http.Client{Timeout: 15 * time.Second,

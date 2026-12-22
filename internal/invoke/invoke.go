@@ -248,10 +248,10 @@ func (r *run) failed(err error, cl *call) int {
 		return exitcode.Failed
 	case errors.As(err, &noSession):
 		// zae has credentials for this instance and could not make them
-		// usable. That is an authentication failure, exit 5 — the command
-		// itself was never in doubt.
-		errf("forbidden: %s: %v", r.name(), noSession.err)
-		return exitcode.Forbidden
+		// usable — the command itself was never in doubt.
+		code, word := instance.SessionFailure(noSession.err)
+		errf("%s: %s: %v", word, r.name(), noSession.err)
+		return code
 	case errors.As(err, &forbidden):
 		need := ""
 		if r.cmd.Role != "" && r.cmd.Role != "none" {

@@ -209,8 +209,9 @@ func (c *client) do(ctx context.Context, what, method, path string, in, out any)
 	}
 	if err := instance.Authorize(ctx, req, c.base); err != nil {
 		// Credentials exist for this instance and could not be made usable —
-		// an authentication failure, not a verdict about the platform.
-		return &apiError{code: exitcode.Forbidden, msg: fmt.Sprintf("forbidden: %s: %v", what, err)}
+		// not a verdict about the platform.
+		code, word := instance.SessionFailure(err)
+		return &apiError{code: code, msg: fmt.Sprintf("%s: %s: %v", word, what, err)}
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

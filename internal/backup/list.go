@@ -2,7 +2,6 @@ package backup
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,7 +13,6 @@ import (
 	"github.com/zaentrum/zae/internal/exitcode"
 	"github.com/zaentrum/zae/internal/instance"
 	"github.com/zaentrum/zae/internal/invoke"
-	"github.com/zaentrum/zae/internal/oidc"
 )
 
 // list is `zae backup restore` without a name: it has the backups' claim read,
@@ -33,12 +31,12 @@ func (c *client) list(ctx context.Context) int {
 	for {
 		// A reading that gets no answer is asked again.
 		token, err := instance.Token(ctx, c.base)
-		var none *oidc.NoAnswerError
+		failed, word := instance.SessionFailure(err)
 		switch {
-		case err != nil && !errors.As(err, &none):
+		case err != nil && failed != exitcode.Undetermined:
 			// The session ended: no later reading gets through.
-			errf("forbidden: %v", err)
-			return exitcode.Forbidden
+			errf("%s: %v", word, err)
+			return failed
 		case err == nil:
 			a, err := c.send(ctx, http.MethodGet, backupsPath, token, nil)
 			switch {

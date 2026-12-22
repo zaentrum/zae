@@ -12,7 +12,6 @@ import (
 
 	"github.com/zaentrum/zae/internal/exitcode"
 	"github.com/zaentrum/zae/internal/instance"
-	"github.com/zaentrum/zae/internal/oidc"
 )
 
 // The portal's debug API: every route a GET, every one admin-only.
@@ -90,9 +89,9 @@ func (c *client) get(ctx context.Context, what, path string, limit int64) ([]byt
 	if err := instance.Authorize(ctx, req, c.base); err != nil {
 		// Credentials exist for this instance and could not be made usable. A
 		// renewal that got no answer may work the next time.
-		var none *oidc.NoAnswerError
-		return nil, &apiError{code: exitcode.Forbidden, transient: errors.As(err, &none),
-			msg: fmt.Sprintf("forbidden: %s: %v", what, err)}
+		code, word := instance.SessionFailure(err)
+		return nil, &apiError{code: code, transient: code == exitcode.Undetermined,
+			msg: fmt.Sprintf("%s: %s: %v", word, what, err)}
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {

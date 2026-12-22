@@ -200,16 +200,16 @@ func TestFollowsEndAtARefusedRenewal(t *testing.T) {
 	}
 }
 
-// A command that reads once keeps exit 5 for a renewal without an answer, and
-// does not call the session expired.
+// A command that reads once ends with 4 after a renewal without an answer:
+// nothing was refused.
 func TestAReadAfterARenewalWithoutAnAnswer(t *testing.T) {
 	_, srv := newPortal(t)
 	idp := newProvider(t)
 	signedIn(t, idp, srv.URL)
 	idp.comesUp(t, srv.URL, metadata503, 1)
 	code, _, errs := run(t, "events", "--url", srv.URL)
-	if code != exitcode.Forbidden || !strings.HasPrefix(errs, "zae: forbidden: ") ||
+	if code != exitcode.Undetermined || !strings.HasPrefix(errs, "zae: undetermined: ") || strings.Contains(errs, "forbidden") ||
 		!strings.Contains(errs, "the session for "+srv.URL+" was not renewed, no answer from its identity provider") {
-		t.Errorf("want 5 and what happened, got %d %q", code, errs)
+		t.Errorf("want 4 and what happened, got %d %q", code, errs)
 	}
 }

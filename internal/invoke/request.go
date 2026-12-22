@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/zaentrum/zae/internal/capability"
+	"github.com/zaentrum/zae/internal/exitcode"
 	"github.com/zaentrum/zae/internal/instance"
 )
 
@@ -488,6 +489,20 @@ func (e *errNoAnswer) Error() string { return e.err.Error() }
 type errNoSession struct{ err error }
 
 func (e *errNoSession) Error() string { return e.err.Error() }
+
+// passes reports a failure that a wait and a follow go on after: a call that
+// got no answer, or a renewal of the sign-in that got none.
+func passes(err error) bool {
+	var (
+		noAnswer  *errNoAnswer
+		noSession *errNoSession
+	)
+	if errors.As(err, &noSession) {
+		code, _ := instance.SessionFailure(noSession.err)
+		return code == exitcode.Undetermined
+	}
+	return errors.As(err, &noAnswer)
+}
 
 // caller makes a service's calls.
 type caller struct {
