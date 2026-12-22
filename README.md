@@ -617,8 +617,8 @@ https://media.example.org — first-run setup · 2 of 4 steps done
                GPU: no node offers one, which the transcoder needs
                next: zae setup pipeline on --url https://media.example.org — it analyzes, transcodes and packages titles for adaptive streaming
   devices      done — phones and TVs can sign in: media.example.org answers over https
-  people       manual — accounts for the people who use this server are made in the identity provider's admin console; nothing here checks them
-               read: https://github.com/zaentrum/zaentrum/blob/main/docs/self-hosting.md#the-admin-console
+  people       manual — everyone who uses the server gets an account of their own on the people page, and a child a rating cap; they choose their password with an invite link
+               next: zae portal people add <username> --url https://media.example.org
   marked done  no — the launchpad shows this checklist to admins until it is
                next, once you are done: zae setup done --url https://media.example.org
   backups      3
@@ -636,7 +636,7 @@ set the TMDB key on https://media.example.org
 
 | command | does |
 |---|---|
-| `zae setup --url …` | the checklist: each step's state — `done`, `to do`, `scanning` or `starting`, `optional`, `manual`, or `unknown` with the portal's reason — and what to do next. People is nothing the platform can check and does not count towards done; a pipeline that is off is fine off. `--json` prints the portal's own document |
+| `zae setup --url …` | the checklist: each step's state — `done`, `to do`, `scanning` or `starting`, `optional`, `manual`, or `unknown` with the portal's reason — and what to do next. People says where accounts are made: the people page with the bundled identity provider, with the command that adds a person where the instance declares `portal.people.add`; the identity provider and its address with an outside one; or why the people page isn't set up. It is nothing the platform can check and does not count towards done; a pipeline that is off is fine off. `--json` prints the portal's own document |
 | `zae setup metadata --url … --tmdb-key-file FILE` | sets the catalog's TMDB key — TMDB's API read access token (v4) — through the portal, which hands it to the catalog manager and never stores, logs or answers it. `--tmdb-key-stdin` reads it from stdin instead: a line typed without echo on a terminal, or everything piped in |
 | `zae setup scan --url …` | the catalog manager scans the library — unless a scan is under way, which it waits out as the console's button does; one that has run for half an hour has most likely stopped, and another is started |
 | `zae setup pipeline on\|off --url …` | switches the media pipeline — analyzer, katalog-ingest, packager, transcoder — on the operator's resource (`PATCH /api/portal/operator {"pipeline": …}`, the operator console's write) |

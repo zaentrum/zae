@@ -65,7 +65,7 @@ type Doc struct {
 	Library    Library     `json:"library"`
 	Processing Processing  `json:"processing"`
 	Devices    Devices     `json:"devices"`
-	People     Step        `json:"people"`
+	People     People      `json:"people"`
 }
 
 // Completion is who marked setup done, and when.
@@ -151,6 +151,23 @@ type Devices struct {
 	LocalOnly   bool   `json:"localOnly"`
 	Source      string `json:"source"`
 }
+
+// People is where the people who use the server get their accounts. Mode is
+// bundled (the portal's people page), external (the identity provider at
+// ManageURL) or unavailable (the people page is not set up; the step's note says
+// why), and "" from a portal-api that names none.
+type People struct {
+	Step
+	Mode      string `json:"mode"`
+	ManageURL string `json:"manageUrl"`
+}
+
+// The modes of the people step.
+const (
+	peopleBundled     = "bundled"
+	peopleExternal    = "external"
+	peopleUnavailable = "unavailable"
+)
 
 // apiError is a call that did not succeed, already mapped onto the exit-code
 // contract, with the message to print.
