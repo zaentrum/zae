@@ -99,7 +99,14 @@ type spec struct {
 	method string
 	path   string
 	body   json.RawMessage
+	// bind is the query parameter that carries what the plan was about, and
+	// bound its value: "" where the command declares none, and for a read.
+	bind, bound string
 }
+
+// boundID is the form of an id a bind sends: printable, without a space or a
+// character an address gives a meaning of its own, and escaped all the same.
+var boundID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@=+-]{0,199}$`)
 
 // build fills a declared call with the inputs.
 //
@@ -107,7 +114,8 @@ type spec struct {
 //     one segment of a path. A value that is empty, . or .. is refused, as
 //     usage, before anything is sent.
 //   - An input in the query is a parameter of its name; a list's value one
-//     parameter each.
+//     parameter each. What the plan was about is one too, where the command
+//     binds its call to it.
 //   - The body is the declared one, with "{name}" where an input's value goes
 //     as JSON of its type and "{plan.<path>}" where a value of the plan's
 //     answer goes. An input that is not given leaves it.
@@ -198,6 +206,9 @@ func build(cmd *capability.Command, sp spec, in *inputs, paged map[string]json.R
 		if p := cmd.Param(name); !inPath[name] && !bodyNames[name] && (p == nil || where(p) == "query") {
 			query.Set(name, rawWord(raw))
 		}
+	}
+	if sp.bind != "" {
+		query.Set(sp.bind, sp.bound)
 	}
 	c.path = pathPart
 	switch {

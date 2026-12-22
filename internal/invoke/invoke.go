@@ -154,6 +154,8 @@ type run struct {
 	show *shower
 	// plan is the plan's answer, which a body may send back.
 	plan any
+	// bound is the id of the plan's answer that goes with the command's call.
+	bound string
 }
 
 // name is the command as a line of zae's names it.

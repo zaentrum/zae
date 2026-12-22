@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
 	"strings"
 	"unicode"
 )
@@ -382,6 +383,11 @@ func (s *Descriptor) unclear(c *Command) string {
 		if q.TypeIf != nil && q.Type == nil {
 			return "confirm.typeIf and no type, the value to be typed"
 		}
+		if q.Bind != nil {
+			if detail := c.unboundBy(q.Bind); detail != "" {
+				return detail
+			}
+		}
 	}
 	// What is printed of the command, its own or borrowed with as.
 	borrowed := func(o *Output, as string) {
@@ -405,6 +411,44 @@ func (s *Descriptor) unclear(c *Command) string {
 		if p := c.Param(w.With); p == nil || p.Type != "bool" {
 			return "a when with " + w.With + ", which is no bool input of it"
 		}
+	}
+	return ""
+}
+
+// bindName is the form of the parameter a bind names.
+var bindName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{0,63}$`)
+
+// unboundBy is why a bind doesn't hold the call to its plan: "" where it
+// does. Its parameter is its own: with an input of that name, or a query of
+// the path that has it, the service would be given two, and could go by the
+// other.
+func (c *Command) unboundBy(b *Bind) string {
+	switch {
+	case c.Confirm.Plan == nil:
+		return "confirm.bind and no plan whose answer it could send"
+	case strings.TrimSpace(b.Plan) == "":
+		return "confirm.bind without a path in the plan's answer"
+	case !bindName.MatchString(b.Query):
+		return "confirm.bind without a query parameter of letters and digits"
+	}
+	taken := false
+	for i := range c.Params {
+		taken = taken || strings.EqualFold(c.Params[i].Name, b.Query)
+	}
+	if p := c.Page; p != nil {
+		for _, name := range []string{p.Size, p.Offset, p.Cursor} {
+			taken = taken || strings.EqualFold(name, b.Query)
+		}
+	}
+	_, query, _ := strings.Cut(c.Path, "?")
+	for _, pair := range strings.FieldsFunc(query, func(r rune) bool { return r == '&' || r == ';' }) {
+		name, _, _ := strings.Cut(pair, "=")
+		plain, err := url.QueryUnescape(name)
+		// A name an input fills may be any.
+		taken = taken || err != nil || strings.Contains(plain, "{") || strings.EqualFold(plain, b.Query)
+	}
+	if taken {
+		return "confirm.bind with the query parameter " + b.Query + ", which something else of it may carry"
 	}
 	return ""
 }

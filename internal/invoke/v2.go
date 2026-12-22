@@ -1,6 +1,7 @@
 package invoke
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -100,9 +101,14 @@ func (r *run) version2() int {
 	return exitcode.OK
 }
 
-// spec is the command's own call, as it is declared.
+// spec is the command's own call, as it is declared, with what its plan was
+// about where it is bound to that.
 func (r *run) spec() spec {
-	return spec{method: r.cmd.Method, path: r.cmd.Path, body: r.cmd.Body}
+	sp := spec{method: r.cmd.Method, path: r.cmd.Path, body: r.cmd.Body}
+	if r.cmd.Confirm != nil && r.cmd.Confirm.Bind != nil {
+		sp.bind, sp.bound = r.cmd.Confirm.Bind.Query, r.bound
+	}
+	return sp
 }
 
 // ownFlagsFit holds zae's own flags to the command: each is taken only where
@@ -190,7 +196,7 @@ func (r *run) read(rd *capability.Read) (*answer, *call, error) {
 // and the answer of its plan; then "go on? [y/N]", or for what can't be got
 // back the value that has to be typed. --yes goes on without asking.
 //
-// Where the command's question goes by what the plan answered (stop, typeIf),
+// Where the command's question goes by what the plan answered (stop, typeIf, bind),
 // a plan that can't be read ends the command, with --yes too: it is never
 // taken for one that says nothing.
 //
@@ -313,7 +319,7 @@ func (r *run) typedIf(w *capability.When) bool {
 // says why where the command ends there. Nothing was sent then.
 func (r *run) planAllows() bool {
 	confirm := r.cmd.Confirm
-	if confirm.Stop == nil && confirm.TypeIf == nil {
+	if confirm.Stop == nil && confirm.TypeIf == nil && confirm.Bind == nil {
 		return true
 	}
 	if _, ok := r.plan.(*object); !ok {
@@ -323,6 +329,18 @@ func (r *run) planAllows() bool {
 	if confirm.Stop != nil && holds(confirm.Stop, r.plan, r.in) {
 		errf("failed: %s: its plan ends it, by %s; nothing was sent", r.name(), confirm.Stop.Path)
 		return false
+	}
+	if b := confirm.Bind; b != nil {
+		// Without it the change would go to whatever the words of the line
+		// stand for by then.
+		switch id := at(r.plan, b.Plan).(type) {
+		case string, json.Number:
+			r.bound = word(id)
+		}
+		if !boundID.MatchString(r.bound) {
+			errf("failed: %s sends what its plan was about with the change, and the plan's answer holds no id at %s; nothing was sent", r.name(), b.Plan)
+			return false
+		}
 	}
 	return true
 }

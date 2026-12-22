@@ -199,6 +199,17 @@ type Confirm struct {
 	// shown, and nothing is asked or sent, with --yes too. A zae older than it
 	// asks and sends, so the service refuses the call itself as well.
 	Stop *When `json:"stop,omitempty"`
+	// Bind sends what the plan was about with the change, so that the service
+	// refuses it (409) where the command's words stand for another by then. A
+	// zae older than it sends the call without.
+	Bind *Bind `json:"bind,omitempty"`
+}
+
+// Bind is an id of the plan's answer that goes with the command's own call:
+// Plan the path to it, Query the parameter that carries it.
+type Bind struct {
+	Plan  string `json:"plan"`
+	Query string `json:"query"`
 }
 
 // TypeToGoOn names the value that has to be typed: an input's, or one of the
