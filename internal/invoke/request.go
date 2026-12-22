@@ -423,13 +423,19 @@ type errNotFoundSaid struct{ refused errRefused }
 func (e *errNotFoundSaid) Error() string        { return e.refused.Error() }
 func (e *errNotFoundSaid) Is(target error) bool { return target == errNotFound }
 
+// sentenceFields are where a JSON refusal holds its words, the first one
+// that says something counting. message is before error: an answer that
+// holds both names its case in error, a code, and says it in message
+// (ADR-0023).
+var sentenceFields = []string{"message", "error", "detail"}
+
 // notFoundSentence is the sentence a 404 carries, if it carries one: the
-// error, the message or the detail of a JSON answer, or a text — never a
+// message, the error or the detail of a JSON answer, or a text — never a
 // page, nothing at all, or a router's own "404 page not found", which is
 // what a route the service doesn't serve answers.
 func notFoundSentence(raw []byte, contentType string) (string, bool) {
 	if v, err := parseJSON(raw); err == nil {
-		for _, name := range []string{"error", "message", "detail"} {
+		for _, name := range sentenceFields {
 			if s, ok := at(v, name).(string); ok && strings.TrimSpace(s) != "" {
 				return s, true
 			}
@@ -633,12 +639,12 @@ func readAnswer(resp *http.Response, raw []byte, cl *call) (*answer, error) {
 	return a, nil
 }
 
-// sentence is a service's refusal in its own words: the error or the message
+// sentence is a service's refusal in its own words: the message or the error
 // its answer holds, or else what it said — as it said it, neither shortened
 // nor cleaned yet.
 func sentence(raw []byte) string {
 	if v, err := parseJSON(raw); err == nil {
-		for _, name := range []string{"error", "message", "detail"} {
+		for _, name := range sentenceFields {
 			if s, ok := at(v, name).(string); ok && strings.TrimSpace(s) != "" {
 				return s
 			}
