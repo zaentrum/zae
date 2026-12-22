@@ -60,7 +60,7 @@ func (s *shower) show(o *capability.Output, v any) {
 	}
 	for i := range o.Sections {
 		sec := &o.Sections[i]
-		if !holds(sec.When, v) {
+		if !holds(sec.When, v, s.in) {
 			continue
 		}
 		if !first {
@@ -77,14 +77,14 @@ func (s *shower) show(o *capability.Output, v any) {
 // part prints one part: sentences, lines of a label and a value, a table.
 func (s *shower) part(o *capability.Output, v any) {
 	for i := range o.Lines {
-		if line := &o.Lines[i]; holds(line.When, v) {
+		if line := &o.Lines[i]; holds(line.When, v, s.in) {
 			fmt.Fprintln(s.w, s.sentence(line, v))
 		}
 	}
 	if len(o.Fields) > 0 {
 		tw := tabwriter.NewWriter(s.w, 0, 0, 2, ' ', 0)
 		for i := range o.Fields {
-			if f := &o.Fields[i]; holds(f.When, v) {
+			if f := &o.Fields[i]; holds(f.When, v, s.in) {
 				fmt.Fprintf(tw, "%s\t%s\n", clean(f.Label), cell(at(v, f.Path), f.Format, f.Values))
 			}
 		}
@@ -194,11 +194,14 @@ func (s *shower) sentence(line *capability.Line, v any) string {
 	return clean(text)
 }
 
-// holds reports whether a when holds for an answer. One that is not there
-// always does.
-func holds(w *capability.When, v any) bool {
+// holds reports whether a when holds for an answer and the inputs given. One
+// that is not there always does.
+func holds(w *capability.When, v any, in *inputs) bool {
 	if w == nil {
 		return true
+	}
+	if w.With != "" && !in.on(w.With) {
+		return false
 	}
 	got := at(v, w.Path)
 	among := func(values capability.OneOrMany) bool {

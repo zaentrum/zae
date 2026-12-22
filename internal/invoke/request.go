@@ -465,6 +465,9 @@ func (e *errForbidden) Error() string { return fmt.Sprintf("the instance answere
 type errRefused struct {
 	status int
 	said   string
+	// worded: said is a sentence the service's JSON answer holds, and not
+	// whatever else came back, such as the page of a proxy before it.
+	worded bool
 }
 
 func (e *errRefused) Error() string {
@@ -620,12 +623,14 @@ func (c *caller) open(ctx context.Context, cl *call, accept string) (*http.Respo
 	case s == http.StatusNotFound:
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		if said, ok := notFoundSentence(raw, resp.Header.Get("Content-Type")); ok {
-			return nil, &errNotFoundSaid{refused: errRefused{status: s, said: said}}
+			_, worded := sentence(raw)
+			return nil, &errNotFoundSaid{refused: errRefused{status: s, said: said, worded: worded}}
 		}
 		return nil, errNotFound
 	}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	return nil, &errRefused{status: resp.StatusCode, said: sentence(raw)}
+	said, worded := sentence(raw)
+	return nil, &errRefused{status: resp.StatusCode, said: said, worded: worded}
 }
 
 // readAnswer reads a 2xx answer's body as the command shows it.
@@ -645,10 +650,11 @@ func readAnswer(resp *http.Response, raw []byte, cl *call) (*answer, error) {
 	// A GraphQL error is the service's refusal.
 	if errs, ok := at(v, "errors").([]any); ok && len(errs) > 0 {
 		said, _ := at(errs[0], "message").(string)
-		if said == "" {
+		worded := said != ""
+		if !worded {
 			said = string(encode(errs[0]))
 		}
-		return nil, &errRefused{said: said}
+		return nil, &errRefused{said: said, worded: worded}
 	}
 	a.value = at(at(v, "data"), cl.result)
 	return a, nil
@@ -656,16 +662,16 @@ func readAnswer(resp *http.Response, raw []byte, cl *call) (*answer, error) {
 
 // sentence is a service's refusal in its own words: the message or the error
 // its answer holds, or else what it said — as it said it, neither shortened
-// nor cleaned yet.
-func sentence(raw []byte) string {
+// nor cleaned yet. worded is true for the former.
+func sentence(raw []byte) (said string, worded bool) {
 	if v, err := parseJSON(raw); err == nil {
 		for _, name := range sentenceFields {
 			if s, ok := at(v, name).(string); ok && strings.TrimSpace(s) != "" {
-				return s
+				return s, true
 			}
 		}
 	}
-	return string(raw)
+	return string(raw), false
 }
 
 // plainErr is a failed request's cause without its address. Go names the

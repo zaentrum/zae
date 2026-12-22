@@ -89,6 +89,15 @@ type inputs struct {
 
 func (in *inputs) get(name string) *input { return in.byName[name] }
 
+// on reports whether a bool input is given, and as true.
+func (in *inputs) on(name string) bool {
+	if in == nil {
+		return false
+	}
+	one := in.get(name)
+	return one != nil && one.given && string(one.body) == "true"
+}
+
 func (in *inputs) close() {
 	for _, i := range in.order {
 		if i.file != nil {

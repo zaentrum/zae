@@ -284,9 +284,11 @@ func (r *run) waitFor(called *answer) int {
 			return r.failed(err, cl)
 		default:
 			last = ans
-			if holds(until, ans.value) {
+			if holds(until, ans.value, r.in) {
 				r.print(out, ans)
-				if conditioned(failed) && holds(failed, ans.value) {
+				// Without is, not or set it holds for every answer, and would
+				// fail every wait.
+				if failed.Conditioned() && holds(failed, ans.value, r.in) {
 					return exitcode.Failed
 				}
 				return exitcode.OK
@@ -319,12 +321,6 @@ func waitLimit(w *capability.Wait, own *ownFlags) time.Duration {
 		return limit
 	}
 	return waitMost
-}
-
-// conditioned reports whether a when says anything: one without is, not or
-// set holds for every answer, and as `failed` would fail every wait.
-func conditioned(w *capability.When) bool {
-	return w != nil && (len(w.Is) > 0 || len(w.Not) > 0 || w.Set != nil)
 }
 
 // ofAnswer puts the values of the call's own answer into a when: a value

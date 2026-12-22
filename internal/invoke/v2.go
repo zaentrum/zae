@@ -190,6 +190,10 @@ func (r *run) read(rd *capability.Read) (*answer, *call, error) {
 // and the answer of its plan; then "go on? [y/N]", or for what can't be got
 // back the value that has to be typed. --yes goes on without asking.
 //
+// Where the command's question goes by what the plan answered (stop, typeIf),
+// a plan that can't be read ends the command, with --yes too: it is never
+// taken for one that says nothing.
+//
 // goOn is false where the command ends here, with code.
 func (r *run) confirm(asks bool) (code int, goOn bool) {
 	own, confirm := &r.cl.own, r.cmd.Confirm
@@ -224,15 +228,19 @@ func (r *run) confirm(asks bool) (code int, goOn bool) {
 		}
 		r.plan = ans.value
 		r.print(r.outputOf(confirm.Plan.Output, confirm.Plan.As), ans)
+		if !r.planAllows() {
+			return exitcode.Failed, false
+		}
 	}
 	if !asks {
 		return exitcode.OK, true
 	}
 
 	// What has to be typed: an input's value, or one of the plan's answer —
-	// with typeWhen only while that input is given.
+	// with typeWhen only while that input is given, and with typeIf only where
+	// the plan's answer doesn't rule it out.
 	want := ""
-	if t := confirm.Type; t != nil && r.typed(confirm.TypeWhen) {
+	if t := confirm.Type; t != nil && r.typed(confirm.TypeWhen) && r.typedIf(confirm.TypeIf) {
 		missing := "names no value"
 		switch {
 		case t.Input != "":
@@ -285,6 +293,36 @@ func (r *run) typed(typeWhen string) bool {
 	if typeWhen == "" {
 		return true
 	}
-	one := r.in.get(typeWhen)
-	return one != nil && one.given && string(one.body) == "true"
+	return r.in.on(typeWhen)
+}
+
+// typedIf reports whether the value has to be typed by the plan's answer:
+// where typeIf holds, and where the answer holds nothing at its path, as then
+// nothing says that the weaker question will do.
+func (r *run) typedIf(w *capability.When) bool {
+	switch {
+	case w == nil:
+		return true
+	case w.With != "" && !r.in.on(w.With):
+		return false
+	}
+	return at(r.plan, w.Path) == nil || holds(w, r.plan, r.in)
+}
+
+// planAllows holds the command to its plan's answer, once it is shown, and
+// says why where the command ends there. Nothing was sent then.
+func (r *run) planAllows() bool {
+	confirm := r.cmd.Confirm
+	if confirm.Stop == nil && confirm.TypeIf == nil {
+		return true
+	}
+	if _, ok := r.plan.(*object); !ok {
+		errf("failed: %s goes by what its plan answers, and that can't be read; nothing was sent", r.name())
+		return false
+	}
+	if confirm.Stop != nil && holds(confirm.Stop, r.plan, r.in) {
+		errf("failed: %s: its plan ends it, by %s; nothing was sent", r.name(), confirm.Stop.Path)
+		return false
+	}
+	return true
 }

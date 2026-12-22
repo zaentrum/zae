@@ -26,6 +26,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"sort"
@@ -274,7 +275,7 @@ func (r *run) failed(err error, cl *call) int {
 		// sentence, as a refusal's.
 		var said *errNotFoundSaid
 		if errors.As(err, &said) {
-			errf("failed: %s: %s", r.name(), said.refused.line(r.said))
+			errf("failed: %s: %s", r.name(), r.refusal(&said.refused))
 			return exitcode.Failed
 		}
 		at := ""
@@ -286,7 +287,7 @@ func (r *run) failed(err error, cl *call) int {
 		errf("failed: %s is declared but %s answered 404%s", r.name(), r.base, at)
 		return exitcode.Failed
 	case errors.As(err, &refused):
-		errf("failed: %s: %s", r.name(), refused.line(r.said))
+		errf("failed: %s: %s", r.name(), r.refusal(refused))
 		return exitcode.Failed
 	case errors.As(err, &noAnswer):
 		errf("undetermined: %s could not be executed against %s: %s — not concluding anything about the command", r.name(), r.base, r.said(noAnswer.Error()))
@@ -302,10 +303,34 @@ func (r *run) failed(err error, cl *call) int {
 // line breaks as spaces; and only then is it cut to a line's length. Cut
 // first, a line could end in half a secret, and no longer be told from it.
 func (r *run) said(text string) string {
-	if s := cut(r.redact(flatten(r.redact(text)))); s != "" {
+	if s := cut(r.oneLine(text)); s != "" {
 		return s
 	}
 	return "(empty body)"
+}
+
+// oneLine is a text on one line, without a secret and without a control
+// character.
+func (r *run) oneLine(text string) string { return r.redact(flatten(r.redact(text))) }
+
+// maxRefusal is the most characters zae prints of a refusal in full: far more
+// than one that lists what is gone and what is left, and no flood.
+const maxRefusal = 64 << 10
+
+// refusal is a service's refusal on one line of zae's: cut to a line's
+// length, or in full where the command's output declares it and what came
+// back is the service's sentence. One longer than zae prints says so.
+func (r *run) refusal(e *errRefused) string {
+	if o := r.cmd.Output; !e.worded || o == nil || o.Refusal != capability.RefusalFull {
+		return e.line(r.said)
+	}
+	return e.line(func(text string) string {
+		s := []rune(r.oneLine(text))
+		if len(s) > maxRefusal {
+			return fmt.Sprintf("%s… (cut: the refusal is %d characters long)", string(s[:maxRefusal]), len(s))
+		}
+		return string(s)
+	})
 }
 
 // redact takes every secret input's value out of a text zae is about to

@@ -48,6 +48,10 @@ const (
 	// FollowChanges: the command declares a stream to follow, and its own
 	// call is no read. What is followed is called again.
 	FollowChanges
+	// QuestionUnclear: what the command declares of its question can't be
+	// held to: a condition on a plan it has not, or on an input it has not.
+	// Read as if it weren't there, it would be a weaker question, or none.
+	QuestionUnclear
 )
 
 // RuleError is a rule broken, with what the line that says so names.
@@ -60,6 +64,7 @@ type RuleError struct {
 	Input   string // DefaultFilled, SecretInAddress: the input
 	Path    string // LeavesService: the path
 	Read    string // ReadChanges: whose read it is, plan or wait
+	Detail  string // QuestionUnclear: what is declared, after "declares"
 }
 
 // Error is the line of the specification's words for the rule, without the
@@ -90,6 +95,8 @@ func (e *RuleError) Error() string {
 		return fmt.Sprintf("%s declares a read for its %s that is neither a GET nor a GraphQL query, and a read changes nothing; nothing was sent", e.subject(), e.Read)
 	case FollowChanges:
 		return fmt.Sprintf("%s declares a stream to follow and is no read: its call is neither a GET nor a GraphQL query, or it asks first. What is followed is called again, so it changes nothing; nothing was sent", e.subject())
+	case QuestionUnclear:
+		return fmt.Sprintf("%s declares %s; nothing was sent", e.subject(), e.Detail)
 	}
 	return "the descriptor breaks a rule"
 }
@@ -347,7 +354,77 @@ func (s *Descriptor) CommandRules(c *Command) *RuleError {
 			return &RuleError{Rule: FollowChanges, Service: s.Service, Command: c.Name}
 		}
 	}
+	if detail := s.unclear(c); detail != "" {
+		return &RuleError{Rule: QuestionUnclear, Service: s.Service, Command: c.Name, Detail: detail}
+	}
 	return nil
+}
+
+// unclear is what a command declares of its question, or of what is shown
+// with an input, that can't be held to: "" for nothing.
+func (s *Descriptor) unclear(c *Command) string {
+	var whens []*When
+	if q := c.Confirm; q != nil {
+		for _, one := range []struct {
+			name string
+			w    *When
+		}{{"stop", q.Stop}, {"typeIf", q.TypeIf}} {
+			switch {
+			case one.w == nil:
+				continue
+			case q.Plan == nil:
+				return "confirm." + one.name + " and no plan it could go by"
+			case strings.TrimSpace(one.w.Path) == "" || !one.w.Conditioned():
+				return "confirm." + one.name + " without a path and one of is, not and set"
+			}
+			whens = append(whens, one.w)
+		}
+		if q.TypeIf != nil && q.Type == nil {
+			return "confirm.typeIf and no type, the value to be typed"
+		}
+	}
+	// What is printed of the command, its own or borrowed with as.
+	borrowed := func(o *Output, as string) {
+		if other := s.Command(as); as != "" && other != nil {
+			whens = append(whens, other.Output.whens()...)
+		}
+		whens = append(whens, o.whens()...)
+	}
+	borrowed(c.Output, "")
+	if p := c.plan(); p != nil {
+		borrowed(p.Output, p.As)
+	}
+	if w := c.Wait; w != nil {
+		whens = append(whens, w.Until, w.Failed)
+		borrowed(w.Output, w.As)
+	}
+	for _, w := range whens {
+		if w == nil || w.With == "" {
+			continue
+		}
+		if p := c.Param(w.With); p == nil || p.Type != "bool" {
+			return "a when with " + w.With + ", which is no bool input of it"
+		}
+	}
+	return ""
+}
+
+// whens are every when of an output, its sections' included.
+func (o *Output) whens() []*When {
+	if o == nil {
+		return nil
+	}
+	var out []*When
+	for i := range o.Lines {
+		out = append(out, o.Lines[i].When)
+	}
+	for i := range o.Fields {
+		out = append(out, o.Fields[i].When)
+	}
+	for i := range o.Sections {
+		out = append(append(out, o.Sections[i].When), o.Sections[i].Output.whens()...)
+	}
+	return out
 }
 
 func (c *Command) plan() *Read {

@@ -191,6 +191,14 @@ type Confirm struct {
 	Type *TypeToGoOn `json:"type,omitempty"`
 	// TypeWhen is a bool input: the value is typed only while it is given.
 	TypeWhen string `json:"typeWhen,omitempty"`
+	// TypeIf narrows Type by the plan's answer: the value is typed only where
+	// it holds, and where the answer holds nothing at its path. A zae older
+	// than it asks for the value every time.
+	TypeIf *When `json:"typeIf,omitempty"`
+	// Stop ends the command where it holds for the plan's answer: the plan is
+	// shown, and nothing is asked or sent, with --yes too. A zae older than it
+	// asks and sends, so the service refuses the call itself as well.
+	Stop *When `json:"stop,omitempty"`
 }
 
 // TypeToGoOn names the value that has to be typed: an input's, or one of the
@@ -215,7 +223,14 @@ type Output struct {
 	File bool `json:"file,omitempty"`
 	// Follow is what --follow follows.
 	Follow *Follow `json:"follow,omitempty"`
+	// Refusal is RefusalFull where the service's sentence is printed in full
+	// when it refuses the command, and not cut to a line's length. A command's
+	// own output says it, and no section of one.
+	Refusal string `json:"refusal,omitempty"`
 }
+
+// RefusalFull is the one value Output.Refusal has.
+const RefusalFull = "full"
 
 // Column is a table's column: a heading and a path in a row.
 type Column struct {
@@ -251,12 +266,21 @@ type Section struct {
 
 // When holds a path and one of is, the values for which it holds; not, the
 // values for which it doesn't; or set, true where the path holds a value
-// that is not null, empty, 0 or false.
+// that is not null, empty, 0 or false. With names a bool input that has to be
+// given as well. A zae older than it goes by the rest of the when, so it
+// shows a part of a plan it doesn't need to, and leaves none out.
 type When struct {
 	Path string    `json:"path"`
 	Is   OneOrMany `json:"is,omitempty"`
 	Not  OneOrMany `json:"not,omitempty"`
 	Set  *bool     `json:"set,omitempty"`
+	With string    `json:"with,omitempty"`
+}
+
+// Conditioned reports whether a when asks anything of an answer: it has one
+// of is, not and set.
+func (w *When) Conditioned() bool {
+	return w != nil && (len(w.Is) > 0 || len(w.Not) > 0 || w.Set != nil)
 }
 
 // OneOrMany is a list of values, or one value written without the list.
