@@ -58,9 +58,8 @@ func moveQuestion(base string) string {
 // last was made, then the question. It prints nothing where the instance's
 // discovery does not declare portal.backups, or could not be read: zae names
 // no command the platform may not run. Nothing here fails the checklist.
-func restoreOffer(ctx context.Context, c *client, w io.Writer) {
-	doc, err := capability.Fetch(ctx, c.base)
-	if err != nil || doc.Find("portal", "backups").Command == nil {
+func restoreOffer(ctx context.Context, c *client, doc *capability.Document, w io.Writer) {
+	if doc.Find("portal", "backups").Command == nil {
 		return
 	}
 	var b claimBackups

@@ -23,7 +23,8 @@ const staleScan = 30 * time.Minute
 
 // renderChecklist prints the checklist on one screen: every step, its state,
 // and what to do next — the way `zae platform status` prints the platform.
-func renderChecklist(w io.Writer, base string, d *Doc, at time.Time) {
+// addsPeople: the instance declares the command that adds a person.
+func renderChecklist(w io.Writer, base string, d *Doc, at time.Time, addsPeople bool) {
 	done, total := progress(d)
 	fmt.Fprintf(w, "%s — first-run setup · %d of %d steps done\n", base, done, total)
 	head, more := metadataStep(d.Metadata, base, at)
@@ -34,7 +35,7 @@ func renderChecklist(w io.Writer, base string, d *Doc, at time.Time) {
 	row(w, "processing", head, more...)
 	head, more = devicesStep(d.Devices)
 	row(w, "devices", head, more...)
-	head, more = peopleStep(d.People)
+	head, more = peopleStep(d.People, base, addsPeople)
 	row(w, "people", head, more...)
 	head, more = completedStep(d.Completed, base, at)
 	row(w, "marked done", head, more...)
@@ -387,8 +388,29 @@ func devicesStep(d Devices) (string, []string) {
 	return head, []string{"read: " + docs}
 }
 
-func peopleStep(p Step) (string, []string) {
-	return stateWord("people", p.State) + " — accounts for the people who use this server are made in the identity provider's admin console; nothing here checks them",
+// peopleStep says where people get their accounts, by the identity mode, in
+// the specification's words. The command that adds a person is named only
+// where the instance declares it: zae also meets platforms older than itself.
+func peopleStep(p People, base string, addsPeople bool) (string, []string) {
+	head := stateWord("people", p.State) + " — "
+	switch p.Mode {
+	case peopleBundled:
+		head += "everyone who uses the server gets an account of their own on the people page, and a child a rating cap; they choose their password with an invite link"
+		if addsPeople {
+			return head, []string{"next: zae portal people add <username> --url " + base}
+		}
+		return head, nil
+	case peopleExternal:
+		head += "people sign in with your identity provider: add them and give them roles there"
+		if address := strings.TrimSpace(p.ManageURL); address != "" {
+			return head, []string{"open: " + printable(address)}
+		}
+		return head, nil
+	case peopleUnavailable:
+		return head + noteOr(p.Note), nil
+	}
+	// A portal-api that names no mode, or one this zae has not heard of.
+	return head + "accounts for the people who use this server are made in the identity provider's admin console; nothing here checks them",
 		[]string{"read: " + docsAdminConsole}
 }
 

@@ -31,6 +31,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/zaentrum/zae/internal/capability"
 	"github.com/zaentrum/zae/internal/exitcode"
 	"github.com/zaentrum/zae/internal/instance"
 	"github.com/zaentrum/zae/internal/term"
@@ -169,8 +170,14 @@ func checklist(args []string) int {
 		fmt.Fprintln(stdout, strings.TrimSpace(string(raw)))
 		return exitcode.OK
 	}
-	renderChecklist(stdout, base, d, now())
-	restoreOffer(context.Background(), c, stdout)
+	// What the instance declares says which commands the checklist may name.
+	// Where it could not be read, it names none of them.
+	declared, err := capability.Fetch(context.Background(), c.base)
+	if err != nil {
+		declared = &capability.Document{}
+	}
+	renderChecklist(stdout, base, d, now(), declared.FindDotted("portal", "people.add").Command != nil)
+	restoreOffer(context.Background(), c, declared, stdout)
 	return exitcode.OK
 }
 

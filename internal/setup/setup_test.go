@@ -282,7 +282,7 @@ func freshBox() Doc {
 			Switchable: true},
 		Devices: Devices{Step: Step{State: stateTodo}, Origin: "http://zaentrum.localhost",
 			Issuer: "http://zaentrum.localhost/auth/realms/zaentrum", LocalOnly: true, Source: "operator"},
-		People: Step{State: stateInfo},
+		People: People{Step: Step{State: stateInfo}},
 	}
 }
 
@@ -304,7 +304,7 @@ func setUp() Doc {
 			}, Switchable: true},
 		Devices: Devices{Step: Step{State: stateDone}, Origin: "https://media.example.org", HTTPS: true,
 			Issuer: "https://media.example.org/auth/realms/zaentrum", IssuerHTTPS: true, Source: "operator"},
-		People: Step{State: stateInfo},
+		People: People{Step: Step{State: stateInfo}},
 	}
 }
 
