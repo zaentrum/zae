@@ -74,6 +74,7 @@ func (r *run) version2() int {
 			return code
 		}
 	} else {
+		r.hideCredential()
 		// What leaves the machine is named every time, where no question
 		// names it.
 		for _, one := range in.files() {
@@ -214,6 +215,19 @@ func (r *run) confirm(asks bool) (code int, goOn bool) {
 	if own.json {
 		w = stderr
 	}
+	// The plan is read before a line is written, as it may name the setting
+	// whose value was typed (credential.go).
+	var (
+		ans *answer
+		cl  *call
+		err error
+	)
+	if confirm.Plan != nil {
+		if ans, cl, err = r.read(confirm.Plan); err == nil {
+			r.plan = ans.value
+		}
+	}
+	r.hideCredential()
 	fmt.Fprintf(w, "%s — %s\n", clean(r.base), clean(r.name()))
 	if s := strings.TrimSpace(r.cmd.Summary); s != "" {
 		fmt.Fprintf(w, "  %s\n", clean(s))
@@ -233,11 +247,9 @@ func (r *run) confirm(asks bool) (code int, goOn bool) {
 		fmt.Fprintf(to, "sends %s, %s\n", clean(one.file.path), bytesText(float64(one.file.size)))
 	}
 	if confirm.Plan != nil {
-		ans, cl, err := r.read(confirm.Plan)
 		if err != nil {
 			return r.failed(err, cl), false
 		}
-		r.plan = ans.value
 		r.print(r.outputOf(confirm.Plan.Output, confirm.Plan.As), ans)
 		if !r.planAllows() {
 			return exitcode.Failed, false
@@ -256,9 +268,9 @@ func (r *run) confirm(asks bool) (code int, goOn bool) {
 		switch {
 		case t.Input != "":
 			missing = "the input " + t.Input + " was not given"
-			if one := r.in.get(t.Input); one != nil && one.given && !one.p.Secret && one.file == nil {
+			if one := r.in.get(t.Input); one != nil && one.given && !one.p.Secret && !one.hidden && one.file == nil {
 				want = clean(one.shown)
-			} else if one != nil && one.p.Secret {
+			} else if one != nil && (one.p.Secret || one.hidden) {
 				missing = "the input " + t.Input + " is a secret, which is never shown"
 			}
 		case t.Plan != "":
