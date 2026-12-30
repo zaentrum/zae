@@ -36,6 +36,9 @@ type input struct {
 	// shown is the value as it was given, for the plan and for a sentence
 	// that names the input. A secret's is "set".
 	shown string
+	// hidden is a value zae shows as it shows a secret's, though the
+	// descriptor declares none: a credential setting's (credential.go).
+	hidden bool
 	// file is the file a file input sends.
 	file *fileInput
 }
@@ -443,8 +446,20 @@ func (in *inputs) readSecret(s *session, one *input, cl *commandLine, flag strin
 func (in *inputs) secrets() []string {
 	var out []string
 	for _, one := range in.order {
-		if one.p.Secret && one.given && len(one.texts) == 1 && one.texts[0] != "" {
+		if !one.given {
+			continue
+		}
+		if one.p.Secret && len(one.texts) == 1 && one.texts[0] != "" {
 			out = append(out, one.texts[0])
+		}
+		// A value zae hides of its own may be any word: one too short to be a
+		// credential is left in a text, or every "1" of it would read "set".
+		if one.hidden {
+			for _, text := range one.texts {
+				if len(text) >= minCredential {
+					out = append(out, text)
+				}
+			}
 		}
 	}
 	return out

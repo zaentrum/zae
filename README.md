@@ -136,6 +136,13 @@ declares, and what the portal leaves out — is
   never printed. Whatever follows `--password` or `--password-stdin` that is
   no flag of the command — a word, a `--`, a flag it does not have — is a
   usage error, exit `2`, and is not repeated.
+- **A credential's value given as an argument**, as with `settings add` and
+  `settings set`, is shown as `set` too, and sent as typed. It goes by the
+  setting's name, the input `key` or the `key` in the plan's answer: one that
+  holds `secret`, `token`, `password`, `passwd`, `credential` or `api key`
+  (`api_key`, `api-key`, `apikey`), or ends in `key` as a word of its own.
+  Where a plan should name it and does not, the value is not shown.
+  A value of fewer than 6 bytes is not taken out of what a service says.
 - **`--follow`** keeps a command's stream open until Ctrl-C; **`--wait`**
   stays until what the command waits for holds, at most `--timeout`. What it
   prints then may say how a run ended only of the run asked for: a `when` of
