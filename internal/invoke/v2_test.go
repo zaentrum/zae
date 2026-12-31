@@ -20,6 +20,7 @@ import (
 // sent is one request an instance received.
 type sent struct {
 	method, path, query, body, auth, accept, ctype string
+	key                                            string // Idempotency-Key
 }
 
 func (s sent) String() string { return s.method + " " + s.path }
@@ -55,7 +56,7 @@ func instanceOf(t *testing.T, doc string) *fake {
 		body, _ := io.ReadAll(r.Body)
 		f.mu.Lock()
 		f.calls = append(f.calls, sent{method: r.Method, path: r.URL.EscapedPath(), query: r.URL.RawQuery, body: string(body),
-			auth: r.Header.Get("Authorization"), accept: r.Header.Get("Accept"), ctype: r.Header.Get("Content-Type")})
+			auth: r.Header.Get("Authorization"), accept: r.Header.Get("Accept"), ctype: r.Header.Get("Content-Type"), key: r.Header.Get("Idempotency-Key")})
 		h := f.routes[r.Method+" "+r.URL.Path]
 		if h == nil {
 			h = f.fallback
