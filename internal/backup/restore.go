@@ -3,6 +3,7 @@ package backup
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/zaentrum/zae/internal/capability"
 	"github.com/zaentrum/zae/internal/creds"
 	"github.com/zaentrum/zae/internal/exitcode"
 	"github.com/zaentrum/zae/internal/instance"
@@ -166,7 +168,11 @@ func (c *client) follow(ctx context.Context, o options, request string) int {
 			switch r.Result {
 			case "Succeeded":
 				fmt.Fprintf(stdout, "restored from %s\n", printable(o.name))
-				return c.afterwards(ctx, exitcode.OK)
+				code := c.afterwards(ctx, exitcode.OK)
+				if code == exitcode.OK {
+					c.paused(ctx)
+				}
+				return code
 			case "Refused":
 				errf("the restore was refused: %s", why(r))
 				return exitcode.Failed
@@ -221,6 +227,41 @@ func (c *client) follow(ctx context.Context, o options, request string) int {
 		if !sleep(ctx, restoreEvery) {
 			return exitcode.Undetermined
 		}
+	}
+}
+
+// paused says how many automations the restore that just ended paused, and
+// the command that resumes them, where the platform offers it (R.C40). Nothing
+// is said of a platform without automations or without that command, or where
+// the restore paused none; where the number can't be read, that is said.
+func (c *client) paused(ctx context.Context) {
+	token, err := instance.Token(ctx, c.base)
+	var a answer
+	if err == nil {
+		a, err = c.send(ctx, http.MethodGet, automationsPath, token, nil)
+	}
+	if err == nil && a.status == http.StatusNotFound {
+		return
+	}
+	var list struct {
+		PausedByRestore *int `json:"pausedByRestore"`
+	}
+	if err != nil || a.status != http.StatusOK || json.Unmarshal(a.body, &list) != nil {
+		errf("automations paused: not known")
+		return
+	}
+	if list.PausedByRestore == nil || *list.PausedByRestore <= 0 {
+		return
+	}
+	doc, err := capability.Fetch(ctx, c.base)
+	if err != nil {
+		errf("automations paused: %d", *list.PausedByRestore)
+		return
+	}
+	// The longest name the service declares is found: the list command
+	// answers for these words too, where the one that resumes is not there.
+	if found := doc.Find("portal", "automations", "resume-restored"); found.Words == 2 {
+		fmt.Fprintf(stdout, "automations paused: %d; to resume: zae portal automations resume-restored\n", *list.PausedByRestore)
 	}
 }
 

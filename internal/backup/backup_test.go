@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/zaentrum/zae/internal/capability"
 	"github.com/zaentrum/zae/internal/creds"
 	"github.com/zaentrum/zae/internal/exitcode"
 	"github.com/zaentrum/zae/internal/instance"
@@ -42,6 +43,12 @@ type fake struct {
 	post *reply
 	// route false is a portal-api without the routes.
 	route bool
+	// automations answers the list of automations, nil a portal-api without
+	// the route; offers answers capability discovery. asked are the two, in
+	// the order they were asked, each with the bearer it came with.
+	automations *reply
+	offers      reply
+	asked       []string
 
 	// refresh answers the issuer's token endpoint, discovery its metadata;
 	// nil is an issuer that renews. The last of each list is repeated.
@@ -138,6 +145,16 @@ func (f *fake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			lifetime = f.lifetime
 		}
 		send(w, reply{200, `{"access_token":"renewed","refresh_token":"r","expires_in":` + strconv.Itoa(lifetime) + `}`})
+	case r.URL.Path == automationsPath && r.Method == http.MethodGet:
+		f.asked = append(f.asked, "automations "+r.Header.Get("Authorization"))
+		if f.automations == nil {
+			http.NotFound(w, r)
+			return
+		}
+		send(w, *f.automations)
+	case r.URL.Path == capability.Path:
+		f.asked = append(f.asked, "discovery")
+		send(w, f.offers)
 	case !f.route:
 		http.NotFound(w, r)
 	case r.Method == http.MethodGet && r.URL.Path == backupsPath:

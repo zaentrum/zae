@@ -17,6 +17,8 @@ import (
 const (
 	backupsPath = "/api/portal/backups"
 	lookPath    = backupsPath + "/look"
+	// automationsPath lists the automations, with how many a restore paused.
+	automationsPath = "/api/portal/automations"
 )
 
 const adminNeed = "backups need the platform's admin role"
