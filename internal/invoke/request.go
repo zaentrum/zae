@@ -89,11 +89,24 @@ type call struct {
 	// result is, for a GraphQL operation, the path to the answer under data.
 	result  string
 	graphQL bool
+	// key goes in Idempotency-Key, "" for a call without one: only a
+	// command's own call has one, where the command declares key.
+	key string
 }
 
 // refillable reports whether the call can be made again: everything but a
 // file sent as the body, which is read once.
 func (c *call) refillable() bool { return c.stream == nil }
+
+// again reports whether the call is made once more after err: one with a key
+// that got no answer at all — the connection refused or broken off, or none
+// in time. The same bytes go with the same key, so the service does not do it
+// twice. Never a call without a key, never a file sent as the body, and never
+// after Ctrl-C, which ends ctx.
+func (c *call) again(ctx context.Context, err error) bool {
+	var noAnswer *errNoAnswer
+	return c.key != "" && c.refillable() && ctx.Err() == nil && errors.As(err, &noAnswer)
+}
 
 // spec is what a descriptor declares of a call: a command's, or a read's.
 type spec struct {
@@ -487,6 +500,9 @@ type errRefused struct {
 	// field is the field the answer says it refuses, "" where it names
 	// none.
 	field string
+	// code is the code the answer names its case with, "" where it names
+	// none.
+	code string
 }
 
 // refusedAnswer is the refusal an answer holds: its sentence, and the field it
@@ -496,8 +512,24 @@ func refusedAnswer(status int, said string, raw []byte) errRefused {
 	e := errRefused{status: status, said: said, worded: worded}
 	if v, err := parseJSON(raw); err == nil {
 		e.field, _ = at(v, "values.field").(string)
+		e.code = codeOf(v)
 	}
 	return e
+}
+
+// codeOf is the code a refusal names its case with (ADR-0023): its code, the
+// extensions.code of the first of its errors, or else its error.
+func codeOf(v any) string {
+	if s, ok := at(v, "code").(string); ok && s != "" {
+		return s
+	}
+	if errs, ok := at(v, "errors").([]any); ok && len(errs) > 0 {
+		if s, ok := at(errs[0], "extensions.code").(string); ok && s != "" {
+			return s
+		}
+	}
+	s, _ := at(v, "error").(string)
+	return s
 }
 
 func (e *errRefused) Error() string {
@@ -592,6 +624,12 @@ func (c *caller) request(ctx context.Context, cl *call, accept string) (*http.Re
 	if cl.ctype != "" {
 		req.Header.Set("Content-Type", cl.ctype)
 	}
+	if cl.key != "" {
+		// Not in the canonical form: Go's transport takes a request that
+		// holds Idempotency-Key for one it may send again by itself, and how
+		// often a call is made is zae's to say (again).
+		req.Header["idempotency-key"] = []string{cl.key}
+	}
 	if c.bearer {
 		if err := instance.Authorize(ctx, req, c.t.base); err != nil {
 			return nil, &errNoSession{err}
@@ -609,23 +647,35 @@ func (c *caller) request(ctx context.Context, cl *call, accept string) (*http.Re
 // command fails, and says so. A variable, so that a test is small.
 var maxAnswer int64 = 64 << 20
 
-// send makes a call and reads its answer whole: nothing of it is cut.
+// send makes a call and reads its answer whole: nothing of it is cut. A call
+// with a key that got no answer at all is made once more (again). An answer
+// that began and broke off is an answer: the call is not made again.
 func (c *caller) send(ctx context.Context, cl *call) (*answer, error) {
+	ans, began, err := c.once(ctx, cl)
+	if !began && cl.again(ctx, err) {
+		ans, _, err = c.once(ctx, cl)
+	}
+	return ans, err
+}
+
+// once makes a call one time. began says that an answer came, whole or not.
+func (c *caller) once(ctx context.Context, cl *call) (ans *answer, began bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	resp, err := c.open(ctx, cl, "application/json")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	switch {
 	case err != nil:
-		return nil, &errNoAnswer{fmt.Errorf("the answer broke off: %v", plainErr(err))}
+		return nil, true, &errNoAnswer{fmt.Errorf("the answer broke off: %v", plainErr(err))}
 	case int64(len(raw)) > maxAnswer:
-		return nil, &errRefused{said: fmt.Sprintf("the answer is larger than %s, the most zae reads of an answer that is no file; none of it was printed", bytesText(float64(maxAnswer)))}
+		return nil, true, &errRefused{said: fmt.Sprintf("the answer is larger than %s, the most zae reads of an answer that is no file; none of it was printed", bytesText(float64(maxAnswer)))}
 	}
-	return readAnswer(resp, raw, cl)
+	ans, err = readAnswer(resp, raw, cl)
+	return ans, true, err
 }
 
 // open makes a call and hands back the response once its status says it is
@@ -690,7 +740,7 @@ func readAnswer(resp *http.Response, raw []byte, cl *call) (*answer, error) {
 		if !worded {
 			said = string(encode(errs[0]))
 		}
-		return nil, &errRefused{said: said, worded: worded}
+		return nil, &errRefused{said: said, worded: worded, code: codeOf(v)}
 	}
 	a.value = at(at(v, "data"), cl.result)
 	return a, nil

@@ -132,7 +132,7 @@ func (r *run) list() int {
 		cut    bool
 	)
 	for pages := 1; ; pages++ {
-		cl, err := build(r.cmd, r.spec(), r.in, pageOf(page, size, len(rows), cursor), r.plan)
+		cl, err := r.ownCall(pageOf(page, size, len(rows), cursor))
 		if err != nil {
 			return r.failed(err, nil)
 		}

@@ -64,6 +64,10 @@ type Command struct {
 	// a PATCH that would hold nothing is refused, and every other command
 	// runs. A zae older than it runs the command either way.
 	NeedsOption *bool `json:"needsOption,omitempty"`
+	// Key says that a second call with the same key is harmless (R.C31): zae
+	// sends one in Idempotency-Key with the command's own call, and makes
+	// that call once more where it got no answer at all.
+	Key bool `json:"key,omitempty"`
 
 	// Unreadable says why zae could not read what the command declares, ""
 	// where it could. Such a command is named and never run: what it

@@ -1,6 +1,7 @@
 package invoke
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -88,7 +89,7 @@ func (r *run) version2() int {
 	case r.cmd.Page != nil:
 		return r.list()
 	}
-	cl, err := build(r.cmd, r.spec(), in, nil, r.plan)
+	cl, err := r.ownCall(nil)
 	if err != nil {
 		return r.failed(err, nil)
 	}
@@ -105,6 +106,17 @@ func (r *run) version2() int {
 		return r.follow(part, rowsOf(part, ans.value))
 	}
 	return exitcode.OK
+}
+
+// ownCall is the command's own call: the one that does what the command is
+// for, not a read of its plan or of its wait. Where the command declares key,
+// each one gets a key of its own, so a page asked for is a call of its own.
+func (r *run) ownCall(paged map[string]json.RawMessage) (*call, error) {
+	cl, err := build(r.cmd, r.spec(), r.in, paged, r.plan)
+	if err == nil && r.cmd.Key {
+		cl.key = rand.Text()
+	}
+	return cl, err
 }
 
 // spec is the command's own call, as it is declared, with what its plan was

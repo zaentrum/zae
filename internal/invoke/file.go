@@ -138,19 +138,29 @@ func (i *idle) stop() { i.timer.Stop() }
 
 // download runs a command whose answer is a file.
 func (r *run) download(dest *destination) int {
-	cl, err := build(r.cmd, r.spec(), r.in, nil, r.plan)
+	cl, err := r.ownCall(nil)
 	if err != nil {
 		return r.failed(err, nil)
 	}
-	ctx, cancel := context.WithCancel(r.s.ctx)
-	defer cancel()
-	watch := newIdle(r.c.timeout, cancel)
-	defer watch.stop()
-	resp, err := r.c.open(ctx, cl, "*/*")
-	if err != nil {
-		if watch.timedOut() {
+	// Each time the call is made it has a watch of its own.
+	open := func() (*http.Response, *idle, context.CancelFunc, error) {
+		ctx, cancel := context.WithCancel(r.s.ctx)
+		watch := newIdle(r.c.timeout, cancel)
+		resp, err := r.c.open(ctx, cl, "*/*")
+		if err != nil && watch.timedOut() {
 			err = &errNoAnswer{fmt.Errorf("no answer within %s", r.c.timeout)}
 		}
+		return resp, watch, cancel, err
+	}
+	resp, watch, cancel, err := open()
+	if cl.again(r.s.ctx, err) {
+		watch.stop()
+		cancel()
+		resp, watch, cancel, err = open()
+	}
+	defer cancel()
+	defer watch.stop()
+	if err != nil {
 		return r.failed(err, cl)
 	}
 	defer resp.Body.Close()
