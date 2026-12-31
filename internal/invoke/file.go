@@ -156,7 +156,10 @@ func (r *run) download(dest *destination) int {
 	if cl.again(r.s.ctx, err) {
 		watch.stop()
 		cancel()
-		resp, watch, cancel, err = open()
+		first := err
+		if resp, watch, cancel, err = open(); silent(err) {
+			err = first
+		}
 	}
 	defer cancel()
 	defer watch.stop()

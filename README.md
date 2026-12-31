@@ -183,7 +183,11 @@ holds every command to the rules whoever wrote the document:
 - **A key.** Where a command declares `key`, its own call goes with a key of its
   own in `Idempotency-Key`. Where that call got no answer at all, it is made
   once more, the same bytes with the same key; never after an answer, never a
-  file sent as the body. A service that refuses it is answered in zae's words:
+  file sent as the body. Where the repeat's answer tells nothing of the first
+  call, which may have arrived — `401`, `403`, `408`, `429`, a `5xx` without a
+  key's code, a redirect, a route's `404`, or no sign-in left — the command ends
+  as the first did: `undetermined`, exit `4`. A service that refuses the key is
+  answered in zae's words:
   `was run with this key and other inputs` (exit `1`), `still runs; nothing
   more was started` (exit `4`, and not waited for), and `the call with this key
   broke off` (exit `4`). A selection that changed since its plan is said so,

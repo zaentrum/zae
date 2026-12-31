@@ -34,7 +34,16 @@ const keyCommands = `
   {"name": "slow", "method": "POST", "path": "/slow", "role": "admin", "key": true, "timeout": 1,
    "output": {"lines": [{"text": "done"}]}},
   {"name": "move", "method": "POST", "path": "/graphql", "role": "admin", "key": true,
-   "body": {"query": "mutation { move { id } }", "result": "move"}, "output": {"lines": [{"text": "moved {id}"}]}}`
+   "body": {"query": "mutation { move { id } }", "result": "move"}, "output": {"lines": [{"text": "moved {id}"}]}},
+  {"name": "drag", "method": "POST", "path": "/drag", "role": "admin", "key": true, "timeout": 1, "output": {"file": true}},
+  {"name": "sweep", "method": "GET", "path": "/sweep", "role": "admin", "key": true,
+   "params": [{"name": "limit", "in": "query", "type": "int"}, {"name": "offset", "in": "query", "type": "int"}],
+   "page": {"size": "limit", "offset": "offset", "total": "total", "default": 1, "max": 1},
+   "output": {"items": "items", "columns": [{"heading": "N", "path": "n"}]}},
+  {"name": "browse", "method": "GET", "path": "/browse", "role": "admin",
+   "params": [{"name": "limit", "in": "query", "type": "int"}, {"name": "offset", "in": "query", "type": "int"}],
+   "page": {"size": "limit", "offset": "offset", "total": "total", "default": 1, "max": 1},
+   "output": {"items": "items", "columns": [{"heading": "N", "path": "n"}]}}`
 
 const (
 	thingRoute = "GET /api/portal/things/t1"
@@ -323,6 +332,92 @@ func TestAKeysRefusalsAreOnlyForACallWithAKey(t *testing.T) {
 		exit, _, errs := f.zae(t, "portal", "poke")
 		if exit != exitcode.Failed || errs != want {
 			t.Errorf("%s: %d %q", code, exit, errs)
+		}
+	}
+}
+
+// The first call may have arrived. A repeat that was not let in, not looked at
+// or failed without a key's code says nothing of it: the outcome stays unknown,
+// for an answer read whole and for a file alike.
+func TestARepeatThatSaysNothingOfTheFirstCallLeavesItUndetermined(t *testing.T) {
+	answers := map[string]struct {
+		status int
+		body   string
+	}{
+		"401":                {401, ``},
+		"403":                {403, `{"error": "forbidden"}`},
+		"408":                {408, ``},
+		"429":                {429, `{"message": "slow down"}`},
+		"500":                {500, `{"error": "unavailable"}`},
+		"502":                {502, `<html>bad gateway</html>`},
+		"a router's 503":     {503, `<html>not available</html>`},
+		"a service's 503":    {503, `{"error": "unavailable", "message": "unavailable"}`},
+		"504":                {504, ``},
+		"a redirect":         {302, ``},
+		"a route's 404":      {404, `404 page not found`},
+		"another 5xx's code": {500, `{"code": "fault"}`},
+	}
+	for name, a := range answers {
+		for _, args := range [][]string{{"start", "t1", "--yes"}, {"pull", "--output", "got"}} {
+			t.Run(name+" "+args[0], func(t *testing.T) {
+				t.Chdir(t.TempDir())
+				f := keyed(t)
+				f.on(startRoute, drops(1, a.status, a.body))
+				f.on("POST /api/portal/pull", drops(1, a.status, a.body))
+				code, out, errs := f.zae(t, "portal", args...)
+				if got := len(sentKeys(f.got(), "POST")); got != 2 {
+					t.Fatalf("made twice: %d %q", got, errs)
+				}
+				if code != exitcode.Undetermined || !strings.Contains(errs, "undetermined: portal "+args[0]+" could not be executed") {
+					t.Errorf("%d %q %q", code, out, errs)
+				}
+				if _, err := os.Stat("got"); err == nil {
+					t.Error("no file was written")
+				}
+			})
+		}
+	}
+}
+
+// What the repeat does say of the first call is said: the key's codes, with a
+// 5xx too, and the service's own refusal.
+func TestARepeatThatSaysSomethingIsSaid(t *testing.T) {
+	for name, c := range map[string]struct {
+		status int
+		body   string
+		code   int
+		line   string
+	}{
+		"used":        {409, `{"error": "key-used"}`, exitcode.Failed, "zae: refused: portal start was run with this key and other inputs\n"},
+		"broken off":  {500, `{"error": "key-broken-off"}`, exitcode.Undetermined, "zae: failed: portal start: the call with this key broke off; whether it was done is not known; nothing more was started\n"},
+		"a refusal":   {409, `{"error": "busy", "message": "Busy now."}`, exitcode.Failed, "zae: failed: portal start: HTTP 409: Busy now.\n"},
+		"not there":   {404, `{"message": "no such thing"}`, exitcode.Failed, "zae: failed: portal start: HTTP 404: no such thing\n"},
+		"still going": {503, `{"error": "key-running"}`, exitcode.Undetermined, "zae: portal start still runs; nothing more was started\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := keyed(t)
+			f.on(startRoute, drops(1, c.status, c.body))
+			code, _, errs := f.zae(t, "portal", "start", "t1", "--yes")
+			if code != c.code || errs != c.line {
+				t.Errorf("%d %q, want %d %q", code, errs, c.code, c.line)
+			}
+		})
+	}
+}
+
+// No sign-in left for the repeat: it was not sent, and says nothing.
+func TestARepeatWithoutASignInSaysNothing(t *testing.T) {
+	if !silent(&errNoSession{errors.New("x")}) {
+		t.Error("a repeat that was not sent tells nothing of the first call")
+	}
+	for name, err := range map[string]error{
+		"done":      nil,
+		"no answer": &errNoAnswer{errors.New("x")},
+		"refused":   &errRefused{status: 409},
+		"not sent":  &errRefused{},
+	} {
+		if silent(err) {
+			t.Errorf("%s: its own failure stands", name)
 		}
 	}
 }

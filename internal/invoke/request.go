@@ -108,6 +108,35 @@ func (c *call) again(ctx context.Context, err error) bool {
 	return c.key != "" && c.refillable() && ctx.Err() == nil && errors.As(err, &noAnswer)
 }
 
+// silent reports whether how the repeat failed tells nothing of the first
+// call, which may have arrived: the repeat was not let in, not looked at, not
+// sent, or failed without saying what became of the key. The first call's
+// failure stands then: whether it was done is not known.
+func silent(err error) bool {
+	var (
+		forbidden *errForbidden
+		noSession *errNoSession
+		said      *errNotFoundSaid
+		refused   *errRefused
+	)
+	switch {
+	case errors.As(err, &forbidden), errors.As(err, &noSession), errors.Is(err, errRedirect):
+		return true
+	case errors.As(err, &said):
+		return false
+	case errors.Is(err, errNotFound):
+		return true
+	case errors.As(err, &refused):
+		switch refused.code {
+		case "key-used", "key-running", "key-broken-off":
+			return false
+		}
+		s := refused.status
+		return s >= 500 || s == http.StatusRequestTimeout || s == http.StatusTooManyRequests
+	}
+	return false
+}
+
 // spec is what a descriptor declares of a call: a command's, or a read's.
 type spec struct {
 	method string
@@ -653,7 +682,10 @@ var maxAnswer int64 = 64 << 20
 func (c *caller) send(ctx context.Context, cl *call) (*answer, error) {
 	ans, began, err := c.once(ctx, cl)
 	if !began && cl.again(ctx, err) {
-		ans, _, err = c.once(ctx, cl)
+		first := err
+		if ans, _, err = c.once(ctx, cl); silent(err) {
+			return nil, first
+		}
 	}
 	return ans, err
 }
