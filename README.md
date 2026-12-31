@@ -174,12 +174,20 @@ holds every command to the rules whoever wrote the document:
 - **A secret goes into a body, and nowhere else.** A command that would put
   one into a path or a query is not run, and what a service says back is
   printed without it.
-- **Only a read is made again.** A wait reads, and so does a plan: a GET, or
-  a GraphQL query. A command that declares a stream to follow is itself a
-  read with no question before it, or it is not run; and `--all` is taken
-  only for a list whose call is one, and is a usage error, exit `2`, for
-  another. A GraphQL operation is a read where it is a query, whatever
-  method carries it.
+- **Only a read is made again**, and a call with a key once. A wait reads, and
+  so does a plan: a GET, or a GraphQL query. A command that declares a stream
+  to follow is itself a read with no question before it, or it is not run; and
+  `--all` is taken only for a list whose call is one, and is a usage error,
+  exit `2`, for another. A GraphQL operation is a read where it is a query,
+  whatever method carries it.
+- **A key.** Where a command declares `key`, its own call goes with a key of its
+  own in `Idempotency-Key`. Where that call got no answer at all, it is made
+  once more, the same bytes with the same key; never after an answer, never a
+  file sent as the body. A service that refuses it is answered in zae's words:
+  `was run with this key and other inputs` (exit `1`), `still runs; nothing
+  more was started` (exit `4`, and not waited for), and `the call with this key
+  broke off` (exit `4`). A selection that changed since its plan is said so,
+  for any command (exit `1`).
 - **Text, and nothing else**: a control character or a bidirectional
   formatting character in a descriptor's words or in an answer is printed as
   a space, and with `--json` as an escape.
@@ -596,6 +604,10 @@ command, and the identity provider.
   one line while the platform is down, and then how this restore ended:
   `restored from …`, or the restore's message whole, with exit `1`. No answer
   ends the wait, from the platform or from the identity provider.
+- **Automations** the restore paused are counted after `restored from …`, where
+  the platform offers the command that resumes them: `automations paused: 2; to
+  resume: zae portal automations resume-restored`. Where the number can't be
+  read, stderr says `automations paused: not known`.
 - **The sign-in** may go with the restore: a session written after the backup
   was made is gone. zae says so only once the platform is back, asks to sign in
   again and exits `4`. With `ZAE_TOKEN`, which zae cannot renew, a refusal that
@@ -884,7 +896,7 @@ last two demand opposite reactions. They are stable and part of the contract.
 | `1` | ran; the instance returned an error (its message is on stderr) — or the question was answered no, or the command breaks a rule and was not run | handle it |
 | `2` | usage — malformed invocation, missing `--url`, a placeholder not supplied, a command that asks with no terminal and no `--yes` | fix the script |
 | `3` | **not offered** — discovery answered and this instance declares no such service or command | branch: the addon is absent or the command was renamed |
-| `4` | **undetermined** — discovery unreachable, or the instance predates it; a platform service the instance names as not answered; a call not answered in time; a `--wait` whose time is up; a renewal of the sign-in the identity provider gave no answer to | retry / alert; **never** conclude the command is gone |
+| `4` | **undetermined** — discovery unreachable, or the instance predates it; a platform service the instance names as not answered; a call not answered in time; a call whose key's first call still runs or broke off; a `--wait` whose time is up; a renewal of the sign-in the identity provider gave no answer to | retry / alert; **never** conclude the command is gone |
 | `5` | declared, but the instance refused (401/403), or zae has no bearer it can use: the renewal was refused, or there is nothing stored where the command needs a sign-in | authenticate — see below |
 | `6` | the instance speaks a newer capability schema than this binary, or declares this command in one | upgrade `zae` |
 
