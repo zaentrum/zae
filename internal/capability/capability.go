@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -207,8 +208,10 @@ type Confirm struct {
 	Stop *When `json:"stop,omitempty"`
 	// Done says there is nothing to do where it holds for the plan's answer:
 	// the plan is shown, nothing is asked or sent, with --yes too, and the
-	// command ends with 0. A zae older than it asks and sends, so the service
-	// answers such a call as one that changed nothing.
+	// command ends with 0. It goes by is alone, holds only where the answer
+	// has a value at its path, and stands beside no wait. A zae older than it
+	// asks and sends, so the service answers such a call as one that changed
+	// nothing.
 	Done *When `json:"done,omitempty"`
 	// Bind sends what the plan was about with the change, so that the service
 	// refuses it (409) where the command's words stand for another by then. A
@@ -303,6 +306,13 @@ type When struct {
 // of is, not and set.
 func (w *When) Conditioned() bool {
 	return w != nil && (len(w.Is) > 0 || len(w.Not) > 0 || w.Set != nil)
+}
+
+// namesValues reports whether a when goes by is alone, with at least one value
+// and none of them null.
+func (w *When) namesValues() bool {
+	null := func(v json.RawMessage) bool { return string(v) == "null" }
+	return len(w.Is) > 0 && !slices.ContainsFunc(w.Is, null) && w.Not == nil && w.Set == nil
 }
 
 // OneOrMany is a list of values, or one value written without the list.
