@@ -289,6 +289,9 @@ func (r *run) failed(err error, cl *call) int {
 		errf("failed: %s is declared but %s answered 404%s", r.name(), r.base, at)
 		return exitcode.Failed
 	case errors.As(err, &refused):
+		if exit, worded := r.ownWords(refused.code, cl != nil && cl.key != ""); worded {
+			return exit
+		}
 		errf("failed: %s: %s", r.name(), r.refusal(refused))
 		return exitcode.Failed
 	case errors.As(err, &noAnswer):
@@ -297,6 +300,30 @@ func (r *run) failed(err error, cl *call) int {
 	}
 	errf("failed: %s: %s", r.name(), r.said(err.Error()))
 	return exitcode.Failed
+}
+
+// ownWords writes zae's own line for the refusals the specification words for
+// it: a selection that changed since its plan, and those of a call's key
+// (R.C31), for a call that had one. worded is false for every other code, whose
+// refusal is shown as the service says it.
+func (r *run) ownWords(code string, keyed bool) (exit int, worded bool) {
+	switch {
+	case code == "selection-changed":
+		errf("refused: what %s would change is not what was shown; run it again", r.name())
+		return exitcode.Failed, true
+	case !keyed:
+		return 0, false
+	case code == "key-used":
+		errf("refused: %s was run with this key and other inputs", r.name())
+		return exitcode.Failed, true
+	case code == "key-running":
+		errf("%s still runs; nothing more was started", r.name())
+		return exitcode.Undetermined, true
+	case code == "key-broken-off":
+		errf("failed: %s: the call with this key broke off; whether it was done is not known; nothing more was started", r.name())
+		return exitcode.Undetermined, true
+	}
+	return 0, false
 }
 
 // said is what a service said, for one line of zae's — in this order: the
