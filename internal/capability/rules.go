@@ -375,7 +375,7 @@ func (s *Descriptor) unclear(c *Command) string {
 		for _, one := range []struct {
 			name string
 			w    *When
-		}{{"stop", q.Stop}, {"typeIf", q.TypeIf}} {
+		}{{"stop", q.Stop}, {"done", q.Done}, {"typeIf", q.TypeIf}} {
 			switch {
 			case one.w == nil:
 				continue
