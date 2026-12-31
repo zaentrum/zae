@@ -202,11 +202,13 @@ func (r *run) read(rd *capability.Read) (*answer, *call, error) {
 // and the answer of its plan; then "go on? [y/N]", or for what can't be got
 // back the value that has to be typed. --yes goes on without asking.
 //
-// Where the command's question goes by what the plan answered (stop, typeIf, bind),
+// Where the command's question goes by what the plan answered (stop, done, typeIf,
+// bind),
 // a plan that can't be read ends the command, with --yes too: it is never
 // taken for one that says nothing.
 //
-// goOn is false where the command ends here, with code.
+// goOn is false where the command ends here, with code: with 0 where the plan
+// says there is nothing to do.
 func (r *run) confirm(asks bool) (code int, goOn bool) {
 	own, confirm := &r.cl.own, r.cmd.Confirm
 	// With --json, stdout is the service's answers and nothing else: the
@@ -253,6 +255,9 @@ func (r *run) confirm(asks bool) (code int, goOn bool) {
 		r.print(r.outputOf(confirm.Plan.Output, confirm.Plan.As), ans)
 		if !r.planAllows() {
 			return exitcode.Failed, false
+		}
+		if r.nothingToDo() {
+			return exitcode.OK, false
 		}
 	}
 	if !asks {
@@ -332,11 +337,17 @@ func (r *run) typedIf(w *capability.When) bool {
 	return at(r.plan, w.Path) == nil || holds(w, r.plan, r.in)
 }
 
+// nothingToDo reports whether the plan's answer says there is nothing to do.
+func (r *run) nothingToDo() bool {
+	done := r.cmd.Confirm.Done
+	return done != nil && holds(done, r.plan, r.in)
+}
+
 // planAllows holds the command to its plan's answer, once it is shown, and
 // says why where the command ends there. Nothing was sent then.
 func (r *run) planAllows() bool {
 	confirm := r.cmd.Confirm
-	if confirm.Stop == nil && confirm.TypeIf == nil && confirm.Bind == nil {
+	if confirm.Stop == nil && confirm.Done == nil && confirm.TypeIf == nil && confirm.Bind == nil {
 		return true
 	}
 	if _, ok := r.plan.(*object); !ok {
@@ -347,7 +358,8 @@ func (r *run) planAllows() bool {
 		errf("failed: %s: its plan ends it, by %s; nothing was sent", r.name(), confirm.Stop.Path)
 		return false
 	}
-	if b := confirm.Bind; b != nil {
+	// Where there is nothing to do nothing is sent, so no id is needed.
+	if b := confirm.Bind; b != nil && !r.nothingToDo() {
 		// Without it the change would go to whatever the words of the line
 		// stand for by then.
 		ok := false

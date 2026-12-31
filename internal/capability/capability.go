@@ -205,6 +205,11 @@ type Confirm struct {
 	// shown, and nothing is asked or sent, with --yes too. A zae older than it
 	// asks and sends, so the service refuses the call itself as well.
 	Stop *When `json:"stop,omitempty"`
+	// Done says there is nothing to do where it holds for the plan's answer:
+	// the plan is shown, nothing is asked or sent, with --yes too, and the
+	// command ends with 0. A zae older than it asks and sends, so the service
+	// answers such a call as one that changed nothing.
+	Done *When `json:"done,omitempty"`
 	// Bind sends what the plan was about with the change, so that the service
 	// refuses it (409) where the command's words stand for another by then. A
 	// zae older than it sends the call without.
