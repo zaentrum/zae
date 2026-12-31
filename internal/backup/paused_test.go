@@ -73,9 +73,11 @@ func TestARestoreSaysNothingOfAutomationsWhereThereIsNothingToSay(t *testing.T) 
 func TestARestoreThatCannotReadWhatItPausedSaysSo(t *testing.T) {
 	offers := offering("automations", "automations resume-restored")
 	for name, list := range map[string]reply{
-		"an error":  {500, `{"error":"x"}`},
-		"no answer": broken,
-		"a page":    page,
+		"an error":      {500, `{"error":"x"}`},
+		"no answer":     broken,
+		"a page":        page,
+		"not signed in": {401, "unauthorized\n"},
+		"not allowed":   {403, "forbidden\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, out, errs := restored(t, &list, offers)
