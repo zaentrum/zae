@@ -1,0 +1,1210 @@
+{
+  "capabilityVersion": 2,
+  "newer": [],
+  "services": [
+    {
+      "base": "/api/portal",
+      "capabilityVersion": 2,
+      "commands": [
+        {
+          "confirm": {},
+          "key": true,
+          "method": "POST",
+          "name": "automations pause",
+          "output": {
+            "fields": [
+              {
+                "label": "automation",
+                "path": "name"
+              },
+              {
+                "label": "state",
+                "path": "state"
+              }
+            ]
+          },
+          "params": [
+            {
+              "in": "path",
+              "name": "name",
+              "positional": true,
+              "required": true,
+              "summary": "the automation, as owner.name",
+              "type": "string"
+            }
+          ],
+          "path": "/automations/{name}/pause",
+          "role": "admin",
+          "summary": "pauses an automation"
+        },
+        {
+          "confirm": {},
+          "key": true,
+          "method": "POST",
+          "name": "automations resume",
+          "output": {
+            "fields": [
+              {
+                "label": "automation",
+                "path": "name"
+              },
+              {
+                "label": "state",
+                "path": "state"
+              }
+            ]
+          },
+          "params": [
+            {
+              "in": "path",
+              "name": "name",
+              "positional": true,
+              "required": true,
+              "summary": "the automation, as owner.name",
+              "type": "string"
+            }
+          ],
+          "path": "/automations/{name}/resume",
+          "role": "admin",
+          "summary": "resumes an automation"
+        },
+        {
+          "method": "GET",
+          "name": "automations runs",
+          "output": {
+            "sections": [
+              {
+                "columns": [
+                  {
+                    "heading": "ID",
+                    "path": "id"
+                  },
+                  {
+                    "format": "date",
+                    "heading": "STARTED",
+                    "path": "began"
+                  },
+                  {
+                    "heading": "STARTED BY",
+                    "path": "startedByLine"
+                  },
+                  {
+                    "heading": "STATE",
+                    "path": "state",
+                    "values": {
+                      "done": "done",
+                      "failed": "failed",
+                      "paused": "paused",
+                      "running": "running",
+                      "stopped": "stopped",
+                      "waiting": "waiting"
+                    }
+                  },
+                  {
+                    "heading": "REASON",
+                    "path": "reason",
+                    "values": {
+                      "answer-too-large": "answer too large",
+                      "by-admin": "by an admin",
+                      "command-changed": "command changed",
+                      "ended-early": "ended early",
+                      "no-adapter": "no adapter",
+                      "no-answer": "no answer",
+                      "not-approved": "not approved",
+                      "not-declared": "not declared",
+                      "over-limit": "over its limit",
+                      "paused": "paused",
+                      "refused": "refused",
+                      "removed": "removed",
+                      "restored": "restored",
+                      "runner-stopped": "runner stopped",
+                      "script-error": "script error",
+                      "selection-changed": "selection changed",
+                      "switched-off": "switched off",
+                      "value-missing": "value missing",
+                      "withdrawn": "approval withdrawn"
+                    }
+                  },
+                  {
+                    "heading": "PROGRESS",
+                    "path": "progressText"
+                  }
+                ],
+                "items": "runs",
+                "lines": [
+                  {
+                    "text": "no runs yet",
+                    "when": {
+                      "path": "runs",
+                      "set": false
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "page": {
+            "default": 50,
+            "max": 200,
+            "offset": "offset",
+            "size": "limit",
+            "total": "total"
+          },
+          "params": [
+            {
+              "in": "path",
+              "name": "name",
+              "positional": true,
+              "required": true,
+              "summary": "the automation, as owner.name",
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "limit",
+              "summary": "how many, 50 where none is given, 200 at most",
+              "type": "int"
+            },
+            {
+              "in": "query",
+              "name": "offset",
+              "summary": "how many to leave out",
+              "type": "int"
+            }
+          ],
+          "path": "/automations/{name}/runs",
+          "role": "admin",
+          "summary": "an automation's runs, the newest first"
+        },
+        {
+          "method": "GET",
+          "name": "automations run",
+          "output": {
+            "sections": [
+              {
+                "fields": [
+                  {
+                    "label": "id",
+                    "path": "id"
+                  },
+                  {
+                    "label": "automation",
+                    "path": "automation"
+                  },
+                  {
+                    "label": "version",
+                    "path": "version"
+                  },
+                  {
+                    "format": "date",
+                    "label": "started",
+                    "path": "began"
+                  },
+                  {
+                    "label": "started by",
+                    "path": "startedByLine"
+                  },
+                  {
+                    "label": "state",
+                    "path": "state",
+                    "values": {
+                      "done": "done",
+                      "failed": "failed",
+                      "paused": "paused",
+                      "running": "running",
+                      "stopped": "stopped",
+                      "waiting": "waiting"
+                    }
+                  },
+                  {
+                    "label": "reason",
+                    "path": "reason",
+                    "values": {
+                      "answer-too-large": "answer too large",
+                      "by-admin": "by an admin",
+                      "command-changed": "command changed",
+                      "ended-early": "ended early",
+                      "no-adapter": "no adapter",
+                      "no-answer": "no answer",
+                      "not-approved": "not approved",
+                      "not-declared": "not declared",
+                      "over-limit": "over its limit",
+                      "paused": "paused",
+                      "refused": "refused",
+                      "removed": "removed",
+                      "restored": "restored",
+                      "runner-stopped": "runner stopped",
+                      "script-error": "script error",
+                      "selection-changed": "selection changed",
+                      "switched-off": "switched off",
+                      "value-missing": "value missing",
+                      "withdrawn": "approval withdrawn"
+                    }
+                  },
+                  {
+                    "label": "waits for",
+                    "path": "waitsFor"
+                  },
+                  {
+                    "format": "date",
+                    "label": "until",
+                    "path": "until"
+                  },
+                  {
+                    "label": "progress",
+                    "path": "progressText"
+                  },
+                  {
+                    "label": "stopped by",
+                    "path": "stoppedBy"
+                  }
+                ]
+              },
+              {
+                "columns": [
+                  {
+                    "format": "date",
+                    "heading": "TIME",
+                    "path": "began"
+                  },
+                  {
+                    "heading": "STEP",
+                    "path": "name"
+                  },
+                  {
+                    "heading": "KIND",
+                    "path": "kind"
+                  },
+                  {
+                    "heading": "STATE",
+                    "path": "state",
+                    "values": {
+                      "done": "done",
+                      "failed": "failed",
+                      "paused": "paused",
+                      "running": "running",
+                      "stopped": "stopped",
+                      "waiting": "waiting"
+                    }
+                  },
+                  {
+                    "heading": "ANSWER",
+                    "path": "answerLine"
+                  }
+                ],
+                "items": "steps"
+              }
+            ]
+          },
+          "page": {
+            "cursor": "offset",
+            "default": 50,
+            "max": 100,
+            "next": "next",
+            "size": "limit"
+          },
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "positional": true,
+              "required": true,
+              "summary": "the run's id, as automations runs lists it",
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "limit",
+              "summary": "how many steps, 50 where none is given, 100 at most",
+              "type": "int"
+            },
+            {
+              "in": "query",
+              "name": "offset",
+              "summary": "how many steps to leave out",
+              "type": "int"
+            },
+            {
+              "in": "query",
+              "name": "step",
+              "summary": "one step alone, by its path, with its whole texts",
+              "type": "string"
+            }
+          ],
+          "path": "/automation-runs/{id}",
+          "role": "admin",
+          "summary": "one run with its steps, the newest first"
+        },
+        {
+          "body": {
+            "set": "{set}",
+            "start": "{start}"
+          },
+          "confirm": {},
+          "key": true,
+          "method": "POST",
+          "name": "automations start",
+          "output": {
+            "fields": [
+              {
+                "label": "id",
+                "path": "id"
+              },
+              {
+                "label": "automation",
+                "path": "automation"
+              },
+              {
+                "label": "version",
+                "path": "version"
+              },
+              {
+                "format": "date",
+                "label": "started",
+                "path": "began"
+              },
+              {
+                "label": "started by",
+                "path": "startedByLine"
+              },
+              {
+                "label": "state",
+                "path": "state",
+                "values": {
+                  "done": "done",
+                  "failed": "failed",
+                  "paused": "paused",
+                  "running": "running",
+                  "stopped": "stopped",
+                  "waiting": "waiting"
+                }
+              },
+              {
+                "label": "reason",
+                "path": "reason",
+                "values": {
+                  "answer-too-large": "answer too large",
+                  "by-admin": "by an admin",
+                  "command-changed": "command changed",
+                  "ended-early": "ended early",
+                  "no-adapter": "no adapter",
+                  "no-answer": "no answer",
+                  "not-approved": "not approved",
+                  "not-declared": "not declared",
+                  "over-limit": "over its limit",
+                  "paused": "paused",
+                  "refused": "refused",
+                  "removed": "removed",
+                  "restored": "restored",
+                  "runner-stopped": "runner stopped",
+                  "script-error": "script error",
+                  "selection-changed": "selection changed",
+                  "switched-off": "switched off",
+                  "value-missing": "value missing",
+                  "withdrawn": "approval withdrawn"
+                }
+              },
+              {
+                "label": "waits for",
+                "path": "waitsFor"
+              },
+              {
+                "format": "date",
+                "label": "until",
+                "path": "until"
+              },
+              {
+                "label": "progress",
+                "path": "progressText"
+              },
+              {
+                "label": "stopped by",
+                "path": "stoppedBy"
+              }
+            ]
+          },
+          "params": [
+            {
+              "in": "path",
+              "name": "name",
+              "positional": true,
+              "required": true,
+              "summary": "the automation, as owner.name",
+              "type": "string"
+            },
+            {
+              "in": "body",
+              "name": "start",
+              "summary": "the start's id, where several start by hand",
+              "type": "string"
+            },
+            {
+              "in": "body",
+              "name": "set",
+              "summary": "what the start takes, name=value, once for each",
+              "type": "list"
+            }
+          ],
+          "path": "/automations/{name}/start",
+          "role": "admin",
+          "summary": "starts a run by hand"
+        },
+        {
+          "confirm": {},
+          "key": true,
+          "method": "POST",
+          "name": "automations stop",
+          "output": {
+            "fields": [
+              {
+                "label": "id",
+                "path": "id"
+              },
+              {
+                "label": "automation",
+                "path": "automation"
+              },
+              {
+                "label": "version",
+                "path": "version"
+              },
+              {
+                "format": "date",
+                "label": "started",
+                "path": "began"
+              },
+              {
+                "label": "started by",
+                "path": "startedByLine"
+              },
+              {
+                "label": "state",
+                "path": "state",
+                "values": {
+                  "done": "done",
+                  "failed": "failed",
+                  "paused": "paused",
+                  "running": "running",
+                  "stopped": "stopped",
+                  "waiting": "waiting"
+                }
+              },
+              {
+                "label": "reason",
+                "path": "reason",
+                "values": {
+                  "answer-too-large": "answer too large",
+                  "by-admin": "by an admin",
+                  "command-changed": "command changed",
+                  "ended-early": "ended early",
+                  "no-adapter": "no adapter",
+                  "no-answer": "no answer",
+                  "not-approved": "not approved",
+                  "not-declared": "not declared",
+                  "over-limit": "over its limit",
+                  "paused": "paused",
+                  "refused": "refused",
+                  "removed": "removed",
+                  "restored": "restored",
+                  "runner-stopped": "runner stopped",
+                  "script-error": "script error",
+                  "selection-changed": "selection changed",
+                  "switched-off": "switched off",
+                  "value-missing": "value missing",
+                  "withdrawn": "approval withdrawn"
+                }
+              },
+              {
+                "label": "waits for",
+                "path": "waitsFor"
+              },
+              {
+                "format": "date",
+                "label": "until",
+                "path": "until"
+              },
+              {
+                "label": "progress",
+                "path": "progressText"
+              },
+              {
+                "label": "stopped by",
+                "path": "stoppedBy"
+              }
+            ]
+          },
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "positional": true,
+              "required": true,
+              "summary": "the run's id, as automations runs lists it",
+              "type": "string"
+            }
+          ],
+          "path": "/automation-runs/{id}/stop",
+          "role": "admin",
+          "summary": "stops a run"
+        },
+        {
+          "body": {
+            "step": "{step}",
+            "yes": "{yes}"
+          },
+          "confirm": {},
+          "method": "POST",
+          "name": "automations answer",
+          "output": {
+            "fields": [
+              {
+                "label": "id",
+                "path": "id"
+              },
+              {
+                "label": "automation",
+                "path": "automation"
+              },
+              {
+                "label": "version",
+                "path": "version"
+              },
+              {
+                "format": "date",
+                "label": "started",
+                "path": "began"
+              },
+              {
+                "label": "started by",
+                "path": "startedByLine"
+              },
+              {
+                "label": "state",
+                "path": "state",
+                "values": {
+                  "done": "done",
+                  "failed": "failed",
+                  "paused": "paused",
+                  "running": "running",
+                  "stopped": "stopped",
+                  "waiting": "waiting"
+                }
+              },
+              {
+                "label": "reason",
+                "path": "reason",
+                "values": {
+                  "answer-too-large": "answer too large",
+                  "by-admin": "by an admin",
+                  "command-changed": "command changed",
+                  "ended-early": "ended early",
+                  "no-adapter": "no adapter",
+                  "no-answer": "no answer",
+                  "not-approved": "not approved",
+                  "not-declared": "not declared",
+                  "over-limit": "over its limit",
+                  "paused": "paused",
+                  "refused": "refused",
+                  "removed": "removed",
+                  "restored": "restored",
+                  "runner-stopped": "runner stopped",
+                  "script-error": "script error",
+                  "selection-changed": "selection changed",
+                  "switched-off": "switched off",
+                  "value-missing": "value missing",
+                  "withdrawn": "approval withdrawn"
+                }
+              },
+              {
+                "label": "waits for",
+                "path": "waitsFor"
+              },
+              {
+                "format": "date",
+                "label": "until",
+                "path": "until"
+              },
+              {
+                "label": "progress",
+                "path": "progressText"
+              },
+              {
+                "label": "stopped by",
+                "path": "stoppedBy"
+              }
+            ]
+          },
+          "params": [
+            {
+              "in": "path",
+              "name": "id",
+              "positional": true,
+              "required": true,
+              "summary": "the run's id, as automations runs lists it",
+              "type": "string"
+            },
+            {
+              "in": "body",
+              "name": "yes",
+              "positional": true,
+              "required": true,
+              "summary": "the answer",
+              "type": "string",
+              "values": [
+                "yes",
+                "no"
+              ]
+            },
+            {
+              "in": "body",
+              "name": "step",
+              "summary": "the step's path, where the run has asked more than one",
+              "type": "string"
+            }
+          ],
+          "path": "/automation-runs/{id}/answer",
+          "role": "admin",
+          "summary": "answers a question a run asks"
+        },
+        {
+          "method": "GET",
+          "name": "automations",
+          "output": {
+            "sections": [
+              {
+                "lines": [
+                  {
+                    "text": "automations: {enabled}",
+                    "values": {
+                      "enabled": {
+                        "false": "off",
+                        "true": "on"
+                      }
+                    }
+                  },
+                  {
+                    "text": "time zone: {timeZone}"
+                  },
+                  {
+                    "text": "time zone refused: {timeZoneRefused}",
+                    "when": {
+                      "path": "timeZoneRefused",
+                      "set": true
+                    }
+                  },
+                  {
+                    "text": "away: {factsAway}",
+                    "when": {
+                      "path": "factsAway",
+                      "set": true
+                    }
+                  },
+                  {
+                    "text": "no automations",
+                    "when": {
+                      "path": "automations",
+                      "set": false
+                    }
+                  }
+                ]
+              },
+              {
+                "columns": [
+                  {
+                    "heading": "NAME",
+                    "path": "name"
+                  },
+                  {
+                    "heading": "TITLE",
+                    "path": "title"
+                  },
+                  {
+                    "heading": "FROM",
+                    "path": "text.from"
+                  },
+                  {
+                    "heading": "VERSION",
+                    "path": "text.version"
+                  },
+                  {
+                    "heading": "STATE",
+                    "path": "text.state"
+                  },
+                  {
+                    "heading": "LAST RUN",
+                    "path": "text.lastRun"
+                  }
+                ],
+                "items": "automations",
+                "when": {
+                  "path": "automations",
+                  "set": true
+                }
+              },
+              {
+                "columns": [
+                  {
+                    "heading": "NAME",
+                    "path": "name"
+                  },
+                  {
+                    "heading": "FROM",
+                    "path": "text.from"
+                  },
+                  {
+                    "heading": "WHY",
+                    "path": "text.why"
+                  }
+                ],
+                "items": "leftOut",
+                "title": "left out",
+                "when": {
+                  "path": "leftOut",
+                  "set": true
+                }
+              }
+            ]
+          },
+          "path": "/automations",
+          "role": "admin",
+          "summary": "every automation, what waits first"
+        },
+        {
+          "method": "GET",
+          "name": "automations show",
+          "output": {
+            "sections": [
+              {
+                "fields": [
+                  {
+                    "label": "name",
+                    "path": "name"
+                  },
+                  {
+                    "label": "title",
+                    "path": "title"
+                  },
+                  {
+                    "label": "from",
+                    "path": "text.from"
+                  },
+                  {
+                    "label": "version",
+                    "path": "text.version"
+                  },
+                  {
+                    "label": "state",
+                    "path": "text.state"
+                  },
+                  {
+                    "label": "release",
+                    "path": "release",
+                    "when": {
+                      "path": "release",
+                      "set": true
+                    }
+                  },
+                  {
+                    "label": "starts",
+                    "path": "text.starts",
+                    "when": {
+                      "path": "text.starts",
+                      "set": true
+                    }
+                  },
+                  {
+                    "label": "steps",
+                    "path": "text.steps",
+                    "when": {
+                      "path": "text.steps",
+                      "set": true
+                    }
+                  },
+                  {
+                    "format": "date",
+                    "label": "last run",
+                    "path": "lastRun.began",
+                    "when": {
+                      "path": "lastRun",
+                      "set": true
+                    }
+                  },
+                  {
+                    "format": "date",
+                    "label": "next run",
+                    "path": "nextRun",
+                    "when": {
+                      "path": "nextRun",
+                      "set": true
+                    }
+                  },
+                  {
+                    "label": "approved by",
+                    "path": "approvedBy",
+                    "when": {
+                      "path": "approvedBy",
+                      "set": true
+                    }
+                  },
+                  {
+                    "format": "date",
+                    "label": "approved on",
+                    "path": "approvedOn",
+                    "when": {
+                      "path": "approvedOn",
+                      "set": true
+                    }
+                  },
+                  {
+                    "label": "copied from",
+                    "path": "text.copiedFrom",
+                    "when": {
+                      "path": "text.copiedFrom",
+                      "set": true
+                    }
+                  },
+                  {
+                    "label": "original now",
+                    "path": "copiedFrom.originalNow",
+                    "when": {
+                      "path": "copiedFrom.originalNow",
+                      "set": true
+                    }
+                  },
+                  {
+                    "label": "paused by",
+                    "path": "text.pausedBy",
+                    "when": {
+                      "path": "text.pausedBy",
+                      "set": true
+                    }
+                  }
+                ]
+              },
+              {
+                "columns": [
+                  {
+                    "heading": "NAME",
+                    "path": "label"
+                  },
+                  {
+                    "heading": "VALUE",
+                    "path": "value"
+                  },
+                  {
+                    "heading": "DEFAULT",
+                    "path": "default"
+                  }
+                ],
+                "items": "text.parameters",
+                "title": "parameters",
+                "when": {
+                  "path": "text.parameters",
+                  "set": true
+                }
+              },
+              {
+                "columns": [
+                  {
+                    "heading": "ACTION",
+                    "path": "action"
+                  },
+                  {
+                    "heading": "SERVICE",
+                    "path": "service"
+                  },
+                  {
+                    "heading": "CHANGES",
+                    "path": "changes"
+                  }
+                ],
+                "items": "text.commands",
+                "title": "may do",
+                "when": {
+                  "path": "text.commands",
+                  "set": true
+                }
+              },
+              {
+                "lines": [
+                  {
+                    "text": "decision points: {text.points}",
+                    "when": {
+                      "path": "text.points",
+                      "set": true
+                    }
+                  },
+                  {
+                    "text": "sent to a model: {text.sends}",
+                    "when": {
+                      "path": "text.sends",
+                      "set": true
+                    }
+                  }
+                ]
+              },
+              {
+                "columns": [
+                  {
+                    "heading": "VERSION",
+                    "path": "number"
+                  },
+                  {
+                    "format": "date",
+                    "heading": "ON",
+                    "path": "at"
+                  },
+                  {
+                    "heading": "BY",
+                    "path": "by",
+                    "values": {
+                      "": "—"
+                    }
+                  },
+                  {
+                    "heading": "NOTE",
+                    "path": "note",
+                    "values": {
+                      "": "—"
+                    }
+                  }
+                ],
+                "items": "versions",
+                "title": "versions",
+                "when": {
+                  "path": "versions",
+                  "set": true
+                }
+              }
+            ]
+          },
+          "params": [
+            {
+              "in": "path",
+              "name": "name",
+              "positional": true,
+              "required": true,
+              "summary": "the automation, as owner.name",
+              "type": "string"
+            }
+          ],
+          "path": "/automations/{name}",
+          "role": "admin",
+          "summary": "what an automation's page shows"
+        },
+        {
+          "method": "GET",
+          "name": "automations versions",
+          "output": {
+            "sections": [
+              {
+                "columns": [
+                  {
+                    "heading": "VERSION",
+                    "path": "number"
+                  },
+                  {
+                    "heading": "BY",
+                    "path": "by",
+                    "values": {
+                      "": "—"
+                    }
+                  },
+                  {
+                    "format": "date",
+                    "heading": "ON",
+                    "path": "at"
+                  },
+                  {
+                    "heading": "RELEASE",
+                    "path": "release",
+                    "values": {
+                      "": "—"
+                    }
+                  },
+                  {
+                    "heading": "NOTE",
+                    "path": "note",
+                    "values": {
+                      "": "—"
+                    }
+                  },
+                  {
+                    "heading": "RUNS",
+                    "path": "text.runs"
+                  }
+                ],
+                "items": "versions",
+                "lines": [
+                  {
+                    "text": "versions: none",
+                    "when": {
+                      "path": "versions",
+                      "set": false
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "page": {
+            "default": 50,
+            "max": 50,
+            "offset": "offset",
+            "size": "limit",
+            "total": "total"
+          },
+          "params": [
+            {
+              "in": "path",
+              "name": "name",
+              "positional": true,
+              "required": true,
+              "summary": "the automation, as owner.name",
+              "type": "string"
+            },
+            {
+              "in": "query",
+              "name": "limit",
+              "summary": "how many, 50 where none is given and at most",
+              "type": "int"
+            },
+            {
+              "in": "query",
+              "name": "offset",
+              "summary": "how many to leave out",
+              "type": "int"
+            }
+          ],
+          "path": "/automations/{name}/versions",
+          "role": "admin",
+          "summary": "an automation's versions, the newest first"
+        },
+        {
+          "method": "GET",
+          "name": "automations notices",
+          "output": {
+            "sections": [
+              {
+                "lines": [
+                  {
+                    "text": "no notices",
+                    "when": {
+                      "path": "notices",
+                      "set": false
+                    }
+                  }
+                ]
+              },
+              {
+                "columns": [
+                  {
+                    "heading": "ID",
+                    "path": "id"
+                  },
+                  {
+                    "format": "date",
+                    "heading": "TIME",
+                    "path": "at"
+                  },
+                  {
+                    "heading": "AUTOMATION",
+                    "path": "automation"
+                  },
+                  {
+                    "heading": "TITLE",
+                    "path": "title"
+                  },
+                  {
+                    "heading": "SHOWS",
+                    "path": "showsLine"
+                  },
+                  {
+                    "heading": "RUN",
+                    "path": "run"
+                  },
+                  {
+                    "heading": "SEEN",
+                    "path": "seen",
+                    "values": {
+                      "false": "no",
+                      "true": "yes"
+                    }
+                  }
+                ],
+                "items": "notices",
+                "when": {
+                  "path": "notices",
+                  "set": true
+                }
+              },
+              {
+                "lines": [
+                  {
+                    "text": "further notices",
+                    "when": {
+                      "path": "more",
+                      "set": true
+                    }
+                  }
+                ]
+              },
+              {
+                "columns": [
+                  {
+                    "heading": "AUTOMATION",
+                    "path": "automation"
+                  },
+                  {
+                    "heading": "TITLE",
+                    "path": "title"
+                  },
+                  {
+                    "heading": "SHOWS",
+                    "path": "showsLine"
+                  },
+                  {
+                    "heading": "RUN",
+                    "path": "run"
+                  },
+                  {
+                    "format": "date",
+                    "heading": "SINCE",
+                    "path": "since"
+                  },
+                  {
+                    "format": "date",
+                    "heading": "UNTIL",
+                    "path": "until"
+                  }
+                ],
+                "items": "questions",
+                "title": "open questions",
+                "when": {
+                  "path": "questions",
+                  "set": true
+                }
+              },
+              {
+                "lines": [
+                  {
+                    "text": "further questions",
+                    "when": {
+                      "path": "moreQuestions",
+                      "set": true
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "path": "/automation-notices",
+          "role": "admin",
+          "summary": "what automations told, the newest first, and the open questions"
+        }
+      ],
+      "kind": "platform",
+      "service": "portal"
+    }
+  ]
+}
