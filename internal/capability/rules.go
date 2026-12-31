@@ -386,6 +386,18 @@ func (s *Descriptor) unclear(c *Command) string {
 			}
 			whens = append(whens, one.w)
 		}
+		// Where done holds nothing is sent and the command ends well, so it
+		// names the values that say so: with not or set, an answer that
+		// doesn't say would be one of them.
+		if d := q.Done; d != nil {
+			if !d.namesValues() {
+				return "confirm.done without is, the values that say there is nothing to do, none of them null, and no not or set"
+			}
+			// What --wait waits for was never begun.
+			if c.Wait != nil {
+				return "confirm.done and a wait, for what would never have begun"
+			}
+		}
 		if q.TypeIf != nil && q.Type == nil {
 			return "confirm.typeIf and no type, the value to be typed"
 		}

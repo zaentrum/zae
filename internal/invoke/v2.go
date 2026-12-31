@@ -340,7 +340,8 @@ func (r *run) typedIf(w *capability.When) bool {
 // nothingToDo reports whether the plan's answer says there is nothing to do.
 func (r *run) nothingToDo() bool {
 	done := r.cmd.Confirm.Done
-	return done != nil && holds(done, r.plan, r.in)
+	// An answer with no value at the path never says so.
+	return done != nil && at(r.plan, done.Path) != nil && holds(done, r.plan, r.in)
 }
 
 // planAllows holds the command to its plan's answer, once it is shown, and

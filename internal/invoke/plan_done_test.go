@@ -73,7 +73,16 @@ func TestNothingIsAskedWhereThereIsNothingToDo(t *testing.T) {
 func TestADoneIsNeverTakenFromNothing(t *testing.T) {
 	for name, c := range map[string]struct{ command, plan, says string }{
 		"a plan that is no object": {clearing(`, "done": {"path": "lock.set", "is": [false]}`), `[]`, "can't be read"},
-		"no condition":             {clearing(`, "done": {"path": "lock.set"}`), `{}`, "confirm.done without a path and one of"},
+		"no condition":             {clearing(`, "done": {"path": "lock.set"}`), `{}`, "confirm.done without"},
+		"is null":                  {clearing(`, "done": {"path": "lock.set", "is": null}`), `{}`, "confirm.done without"},
+		"is nothing":               {clearing(`, "done": {"path": "lock.set", "is": []}`), `{}`, "confirm.done without"},
+		"null among the values":    {clearing(`, "done": {"path": "lock.set", "is": [false, null]}`), `{}`, "confirm.done without"},
+		"not":                      {clearing(`, "done": {"path": "lock.set", "not": [true]}`), `{}`, "confirm.done without"},
+		"set":                      {clearing(`, "done": {"path": "lock.set", "set": false}`), `{}`, "confirm.done without"},
+		"set beside is":            {clearing(`, "done": {"path": "lock.set", "is": [false], "set": false}`), `{}`, "confirm.done without"},
+		"no plan":                  {strings.Replace(clearing(""), `"confirm": {`, `"confirm": {"done": {"path": "lock.set", "is": [false]}}, "was": {`, 1), `{}`, "confirm.done and no plan"},
+		"beside a wait": {strings.Replace(clearing(`, "done": {"path": "lock.set", "is": [false]}`), `"output": {"lines": [{"text": "code cleared"}]}`,
+			`"wait": {"read": {"path": "/state"}, "until": {"path": "left", "is": [0]}}`, 1), `{"lock": {"set": false}}`, "confirm.done and a wait"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Setenv(instance.TokenEnv, "the-bearer")
@@ -90,4 +99,16 @@ func TestADoneIsNeverTakenFromNothing(t *testing.T) {
 			}
 		})
 	}
+}
+
+// portal#135: an answer with no value where done looks never says there is
+// nothing to do, whatever word the values hold.
+func TestAMissingValueIsNeverDone(t *testing.T) {
+	t.Setenv(instance.TokenEnv, "the-bearer")
+	f := instanceOf(t, document(platform("portal", "/api/portal", clearing(`, "done": {"path": "lock.set", "is": ["null"]}`))))
+	f.answers(personRoute, `{"lock": null}`).answers(lockRoute, `{}`)
+	if code, _, errs := f.zae(t, "portal", "people", "clear-code", "mia", "--yes"); code != exitcode.OK {
+		t.Fatalf("%d %q", code, errs)
+	}
+	f.only(t, personRoute, lockRoute)
 }
