@@ -150,6 +150,9 @@ func (r *run) ownFlagsFit() error {
 	switch {
 	case (own.given["limit"] || own.given["all"]) && cmd.Page == nil:
 		return usagef("%s is no paged list, and takes neither --limit nor --all", r.name())
+	case own.given["limit"] && r.watching():
+		// There --limit would be no more than the size of a page.
+		return usagef("%s watches every row of its list, and takes no --limit", r.name())
 	case own.all && !cmd.Reads():
 		// --all makes the command's call once for each page. Only a read
 		// is made again: a GET or a GraphQL query, and no question before it.

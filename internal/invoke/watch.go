@@ -112,19 +112,26 @@ func (r *run) watch() int {
 		v.page = r.cmd.Page
 	}
 	if v.page != nil {
-		if most := pageMax(v.page); r.cmd.Page != nil && own.given["limit"] && own.limit > most {
-			return fail(usagef("--limit takes %d at most for %s", most, r.name()))
-		}
+		// A watch reads every row, so its pages are the largest there are.
 		v.n, v.size, v.probe = r.pageSize(v.page, true)
 	}
 
 	if w.Read != nil {
+		// Before the command's call is made: whether what comes after it can be.
+		if err := v.readable(); err != nil {
+			return r.failed(err, nil)
+		}
 		cl, err := r.ownCall(nil)
 		if err != nil {
 			return r.failed(err, nil)
 		}
 		ans, err := r.c.send(r.s.ctx, cl)
 		if err != nil {
+			if r.s.interrupted() {
+				// The call may have arrived, and may not have.
+				errf("undetermined: %s: interrupted; whether it was done is not known", r.name())
+				return r.s.exitCode()
+			}
 			return r.failed(err, cl)
 		}
 		v.called = true
@@ -191,6 +198,20 @@ func (r *run) watch() int {
 			return v.interrupted()
 		}
 	}
+}
+
+// readable reports why no reading of the watch's read could be made: an input
+// its path names and the line leaves out, or gives so that it can't stand in a
+// path. The ids of the command's answer aren't there yet, so a 0 stands for
+// each. The rest of the path is held to the rules before any command runs.
+func (v *watcher) readable() error {
+	var paged map[string]json.RawMessage
+	if v.page != nil {
+		paged = pageOf(v.page, v.size, 0, nil)
+	}
+	path := capability.AnswerValue.ReplaceAllString(v.w.Read.Path, "0")
+	_, err := build(v.r.cmd, spec{method: "GET", path: path}, v.r.in, paged, nil)
+	return err
 }
 
 // why is a reading's failure for a line of zae's: what a service said with

@@ -196,7 +196,10 @@ declares, and what the portal leaves out — is
   reading are printed oldest first, from a list that holds its newest first.
   When `until` holds, every page is read once more, and zae ends: exit `1`
   where `failed` holds too. A `read` (`{"path": "/runs/{answer.run.id}"}`) is
-  what is read again after a command that is no read.
+  what is read again after a command that is no read. What such a path needs of
+  the line is looked at before the command's call, and Ctrl-C while that call is
+  under way says that whether it was done is not known. A watch reads every
+  row: it takes no `--limit`, exit `2`.
 
   Only reads are made again, and none carries a key. A reading that gets no
   answer, one that is no JSON, or a `404` without a sentence, `408`, `429` or a

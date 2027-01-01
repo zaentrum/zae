@@ -154,6 +154,16 @@ func watchesRun(t *testing.T, state string, steps ...string) (*fake, *flow, *giv
 	return f, fl, givesTime(t)
 }
 
+// watchesPaged is watchesRun with pages of a few rows: a watch asks for the
+// largest pages its page declares.
+func watchesPaged(t *testing.T, size int, state string, steps ...string) (*fake, *flow, *givenTime) {
+	t.Helper()
+	f, fl, g := watchesRun(t, state, steps...)
+	paged := strings.Replace(runCommand, `"max": 100`, `"max": `+strconv.Itoa(size), 1)
+	f.doc = document(platform("portal", "/api/portal", paged))
+	return f, fl, g
+}
+
 // queries are the queries of what was sent, each a GET of the run with no key.
 func queries(t *testing.T, f *fake) []string {
 	t.Helper()
@@ -252,7 +262,7 @@ func TestWatchAListThatGrowsWhileItIsRead(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			first := []string{"d:done", "c:done", "b:done", "a:done"}
-			f, fl, g := watchesRun(t, "running", first...)
+			f, fl, g := watchesPaged(t, 2, "running", first...)
 			grown := append(append([]string{}, c.added...), first...)
 			fl.served = func(n int) {
 				if n == 1 {
@@ -264,7 +274,7 @@ func TestWatchAListThatGrowsWhileItIsRead(t *testing.T) {
 					fl.set("done", grown...)
 				}
 			}
-			code, out, errs := f.zae(t, "portal", "run", "7", "--follow", "--limit", "2")
+			code, out, errs := f.zae(t, "portal", "run", "7", "--follow")
 			if code != exitcode.OK || errs != "" {
 				t.Fatalf("%d %q", code, errs)
 			}
@@ -298,7 +308,7 @@ func TestWatchReadsNoFurtherThanItNeeds(t *testing.T) {
 			[]string{"f:done", "e:done", "d:done", "c:done", "b:done", "a:done"}, "limit=2 limit=2&offset=2"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			f, fl, g := watchesRun(t, "running", c.first...)
+			f, fl, g := watchesPaged(t, 2, "running", c.first...)
 			var before int
 			g.then = func(n int) {
 				switch n {
@@ -310,7 +320,7 @@ func TestWatchReadsNoFurtherThanItNeeds(t *testing.T) {
 					fl.set("done", c.second...)
 				}
 			}
-			code, out, errs := f.zae(t, "portal", "run", "7", "--follow", "--limit", "2")
+			code, out, errs := f.zae(t, "portal", "run", "7", "--follow")
 			if code != exitcode.OK || errs != "" {
 				t.Fatalf("%d %q", code, errs)
 			}
@@ -329,9 +339,9 @@ func TestWatchReadsNoFurtherThanItNeeds(t *testing.T) {
 // The end is read whole before it ends: a row a later reading would have
 // stopped short of is printed.
 func TestWatchReadsTheEndWhole(t *testing.T) {
-	f, fl, g := watchesRun(t, "running", "c:done", "b:done", "a:done")
+	f, fl, g := watchesPaged(t, 2, "running", "c:done", "b:done", "a:done")
 	g.then = func(n int) { fl.set("done", "c:done", "b:done", "a:done", "z:done") }
-	code, out, errs := f.zae(t, "portal", "run", "7", "--follow", "--limit", "2")
+	code, out, errs := f.zae(t, "portal", "run", "7", "--follow")
 	if code != exitcode.OK || errs != "" {
 		t.Fatalf("%d %q", code, errs)
 	}
@@ -684,16 +694,172 @@ func TestWatchASectionLeftOut(t *testing.T) {
 	same(t, "printed", out, "state  running\n\nstate  done\n")
 }
 
-// A page larger than the command's page takes is refused before anything is
-// sent, as for the list it is.
-func TestWatchLimitOverTheMost(t *testing.T) {
-	f, _, _ := watchesRun(t, "done")
-	code, out, errs := f.zae(t, "portal", "run", "7", "--follow", "--limit", "101")
-	if code != exitcode.Usage || out != "" {
+// While a command watches, --limit would set no more than the size of a page:
+// it is refused before anything is sent, and not offered by the help of a
+// command that watches always. Without --follow it sets how many rows.
+func TestWatchTakesNoLimit(t *testing.T) {
+	always := strings.Replace(runCommand, `"watch": {`, `"watch": {"always": true, `, 1)
+	for name, c := range map[string]struct {
+		command string
+		args    []string
+	}{
+		"--follow":     {runCommand, []string{"portal", "run", "7", "--follow", "--limit", "5"}},
+		"over the max": {runCommand, []string{"portal", "run", "7", "--follow", "--limit", "101"}},
+		"always":       {always, []string{"portal", "run", "7", "--limit", "5"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv(instance.TokenEnv, "the-bearer")
+			f := instanceOf(t, document(platform("portal", "/api/portal", c.command)))
+			code, out, errs := f.zae(t, c.args[0], c.args[1:]...)
+			if code != exitcode.Usage || out != "" {
+				t.Errorf("%d %q", code, out)
+			}
+			same(t, "said", errs, "zae: usage: portal run watches every row of its list, and takes no --limit\n")
+			f.nothingSent(t)
+		})
+	}
+
+	f, _, _ := watchesRun(t, "done", "b:done", "a:done")
+	if code, _, errs := f.zae(t, "portal", "run", "7", "--limit", "5"); code != exitcode.OK || errs != "" {
+		t.Errorf("without --follow: %d %q", code, errs)
+	}
+	same(t, "sent", strings.Join(queries(t, f), " "), "limit=5")
+	if _, out, _ := f.zae(t, "portal", "run", "--help"); !strings.Contains(out, "--limit N") {
+		t.Errorf("help: %q", out)
+	}
+	f = instanceOf(t, document(platform("portal", "/api/portal", always)))
+	if _, out, _ := f.zae(t, "portal", "run", "--help"); strings.Contains(out, "--limit") || !strings.Contains(out, "--all ") {
+		t.Errorf("help of a command that watches always: %q", out)
+	}
+}
+
+// What the watching needs of the line is looked at before the command's call:
+// where no reading could be made, nothing is sent.
+func TestWatchChecksBeforeTheCall(t *testing.T) {
+	const command = `{"name": "test", "summary": "", "method": "POST", "path": "/test",
+	  "params": [{"name": "zone"}, {"name": "limit", "in": "query", "type": "int"}],
+	  "output": {"items": "steps", "columns": "{name}"},
+	  "watch": {"always": true, "read": {"path": "PATH"}, "key": "name", "until": {"path": "state", "set": true},
+	            "page": {"size": "limit"}}}`
+	of := func(path string) *fake {
+		t.Setenv(instance.TokenEnv, "the-bearer")
+		f := instanceOf(t, document(platform("portal", "/api/portal", strings.Replace(command, "PATH", path, 1))))
+		f.answers("POST /api/portal/test", `{"id": "abc"}`)
+		f.answers("GET /api/portal/runs/abc", `{"state": "done", "steps": []}`)
+		return f
+	}
+	for name, c := range map[string]struct {
+		path string
+		args []string
+		exit int
+		says string
+	}{
+		"an input left out":   {"/runs/{answer.id}?zone={zone}", nil, exitcode.Usage, "zae: usage: test needs a value for zone\n"},
+		"an input that is ..": {"/runs/{answer.id}/{zone}", []string{"--zone", ".."}, exitcode.Usage, "zae: usage: zone cannot be empty, . or ..\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := of(c.path)
+			code, out, errs := f.zae(t, "portal", append([]string{"test"}, c.args...)...)
+			if code != c.exit || out != "" || !strings.Contains(errs, c.says) {
+				t.Errorf("%d %q %q", code, out, errs)
+			}
+			f.nothingSent(t)
+		})
+	}
+	// Given, and with what zae fills itself, the call is made.
+	f := of("/runs/{answer.id}?zone={zone}&size={limit}")
+	givesTime(t)
+	if code, _, errs := f.zae(t, "portal", "test", "--zone", "z"); code != exitcode.OK || errs != "" {
+		t.Fatalf("%d %q", code, errs)
+	}
+	f.only(t, "POST /api/portal/test", "GET /api/portal/runs/abc")
+}
+
+// Ctrl-C while the command's own call is under way: whether it was done is not
+// known, and zae says so.
+func TestWatchCtrlCDuringTheCall(t *testing.T) {
+	f, g := testsDraft(t, startedTest, `{}`)
+	f.on("POST /api/portal/automations/own.a/test", func(_ http.ResponseWriter, r *http.Request) {
+		g.press()
+		<-r.Context().Done()
+	})
+	code, out, errs := f.zae(t, "portal", "test", "own.a")
+	if code != 130 || out != "" {
 		t.Errorf("%d %q", code, out)
 	}
-	same(t, "said", errs, "zae: usage: --limit takes 100 at most for portal run\n")
-	f.nothingSent(t)
+	same(t, "said", errs, "zae: undetermined: portal test: interrupted; whether it was done is not known\n")
+	f.only(t, "POST /api/portal/automations/own.a/test")
+}
+
+// A watched section's title and its columns' headings are a service's words,
+// and hold no character a terminal acts on.
+func TestWatchCleansTitleAndHeadings(t *testing.T) {
+	f, _, _ := watchesRun(t, "done", "a:done")
+	f.doc = document(platform("portal", "/api/portal", strings.NewReplacer(
+		`"title": "steps"`, `"title": "ste\u001b[2Jps"`, `"heading": "step"`, `"heading": "st\u001b[1mep"`).Replace(runCommand)))
+	code, out, errs := f.zae(t, "portal", "run", "7", "--follow")
+	if code != exitcode.OK || errs != "" {
+		t.Fatalf("%d %q", code, errs)
+	}
+	same(t, "printed", out, "state  done\n\nste [2Jps\nST [1MEP  STATE\na         done\n")
+}
+
+// Where the command's own call is what is read again, the first reading is the
+// command's call, with its key; the ones after it are readings, with none.
+func TestWatchFirstCallKeepsItsKey(t *testing.T) {
+	f, fl, g := watchesRun(t, "running", "a:done")
+	f.doc = document(platform("portal", "/api/portal", strings.Replace(runCommand, `"method": "GET",`, `"method": "GET", "key": true,`, 1)))
+	g.then = func(int) { fl.set("done", "a:done") }
+	if code, _, errs := f.zae(t, "portal", "run", "7", "--follow"); code != exitcode.OK || errs != "" {
+		t.Fatalf("%d %q", code, errs)
+	}
+	calls := f.got()
+	if len(calls) < 2 || calls[0].key == "" {
+		t.Fatalf("the first call: %+v", calls)
+	}
+	for _, c := range calls[1:] {
+		if c.key != "" {
+			t.Errorf("a reading: %+v", c)
+		}
+	}
+}
+
+// A row that was waited for and left the list is waited for no longer: a later
+// reading ends with the first page again.
+func TestWatchForgetsARowThatLeft(t *testing.T) {
+	f, fl, g := watchesPaged(t, 2, "running", "e:done", "d:done", "c:done", "b:running", "a:done")
+	left := []string{"e:done", "d:done", "c:done", "a:done"}
+	var before int
+	g.then = func(n int) {
+		switch n {
+		case 1:
+			fl.set("running", left...)
+			before = len(f.got())
+		case 2:
+			// The reading that reads down for it, and finds it gone.
+			same(t, "the second reading", strings.Join(queries(t, f)[before:], " "), "limit=2 limit=2&offset=2")
+			before = len(f.got())
+		case 3:
+			same(t, "the third reading", strings.Join(queries(t, f)[before:], " "), "limit=2")
+			fl.set("done", left...)
+		}
+	}
+	code, out, errs := f.zae(t, "portal", "run", "7", "--follow")
+	if code != exitcode.OK || errs != "" {
+		t.Fatalf("%d %q", code, errs)
+	}
+	same(t, "printed", column(out), "a c d e")
+	g.waited(t, 3, 2*time.Second)
+}
+
+// What `failed` compares with may be a value of the command's own answer.
+func TestWatchFailedByWhatTheAnswerNames(t *testing.T) {
+	f, _ := testsDraft(t, `{"id": "abc123", "n": 4, "state": "running", "bad": "broke"}`, `{"state": "broke", "total": 0, "steps": []}`)
+	f.doc = document(platform("portal", "/api/portal",
+		strings.Replace(testCommands, `"is": ["failed", "stopped"]`, `"is": "{answer.bad}"`, 1)))
+	if code, _, errs := f.zae(t, "portal", "test", "own.a"); code != exitcode.Failed || errs != "" {
+		t.Errorf("%d %q", code, errs)
+	}
 }
 
 // With --json the command's answer comes first, then each row, and last the
@@ -756,11 +922,11 @@ func TestWatchHelp(t *testing.T) {
 
 // A list that goes on past what zae reads ends the watching, and says so.
 func TestWatchReadsToABound(t *testing.T) {
-	f, _, _ := watchesRun(t, "done", "c:done", "b:done", "a:done")
+	f, _, _ := watchesPaged(t, 1, "done", "c:done", "b:done", "a:done")
 	was := allPages
 	allPages = 2
 	t.Cleanup(func() { allPages = was })
-	code, _, errs := f.zae(t, "portal", "run", "7", "--follow", "--limit", "1")
+	code, _, errs := f.zae(t, "portal", "run", "7", "--follow")
 	if code != exitcode.Failed {
 		t.Errorf("exit %d", code)
 	}

@@ -83,7 +83,9 @@ func (r *run) help() {
 		own = append(own, [2]string{"--yes", "go on without asking"})
 	}
 	if cmd.Page != nil {
-		own = append(own, [2]string{"--limit N", fmt.Sprintf("how many rows, %d at most", pageMax(cmd.Page))})
+		if cmd.Watch == nil || !cmd.Watch.Always {
+			own = append(own, [2]string{"--limit N", fmt.Sprintf("how many rows, %d at most", pageMax(cmd.Page))})
+		}
 		if cmd.Reads() {
 			// --all makes the call once for each page: taken where it reads.
 			own = append(own, [2]string{"--all", "every page"})
