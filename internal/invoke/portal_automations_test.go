@@ -63,7 +63,8 @@ func hostile(mark string) string {
 func TestTheReadingCommandsPrintNoControlCharacters(t *testing.T) {
 	type m = map[string]any
 	h := hostile
-	row := m{"name": h("Aname"), "title": h("Atitle"), "text": m{"from": h("Afrom"), "version": h("Aversion"), "state": h("Astate"), "lastRun": h("Alast")}}
+	row := m{"name": h("Aname"), "title": h("Atitle"), "text": m{"from": h("Afrom"), "version": h("Aversion"), "newer": h("Anewer"), "draft": h("Adraft"),
+		"state": h("Astate"), "fault": h("Afault"), "pausedBy": h("Apaused"), "lastRun": h("Alast"), "began": h("Abegan")}}
 	for _, c := range []struct {
 		args   []string
 		route  string
@@ -73,14 +74,15 @@ func TestTheReadingCommandsPrintNoControlCharacters(t *testing.T) {
 		{[]string{"automations"}, "GET /api/portal/automations",
 			m{"enabled": true, "timeZone": h("Azone"), "factsAway": []string{h("Aaway")}, "automations": []m{row},
 				"leftOut": []m{{"name": h("Bname"), "text": m{"from": h("Bfrom"), "why": h("Bwhy")}}}},
-			[]string{"Azone", "Aaway", "Aname", "Atitle", "Afrom", "Aversion", "Astate", "Alast", "Bname", "Bfrom", "Bwhy"}},
+			[]string{"Azone", "Aaway", "Aname", "Atitle", "Afrom", "Aversion", "Anewer", "Adraft", "Astate", "Afault", "Apaused", "Alast", "Abegan", "Bname", "Bfrom", "Bwhy"}},
 		{[]string{"automations", "show", "own.a"}, "GET /api/portal/automations/own.a",
 			m{"name": "own.a", "title": h("Atitle"), "approvedBy": h("Aby"),
 				"text": m{"from": h("Afrom"), "state": h("Astate"), "points": h("Apoints"), "sends": h("Asends"), "pausedBy": h("Apaused"),
+					"newer": h("Anewer"), "draft": h("Adraft"), "fault": h("Afault"),
 					"parameters": []m{{"label": h("Alabel"), "value": h("Avalue"), "default": h("Adefault")}},
-					"commands":   []m{{"action": h("Aaction"), "service": h("Aservice"), "changes": h("Achanges")}}},
+					"commands":   []m{{"action": h("Aaction"), "service": h("Aservice"), "changes": h("Achanges"), "offered": h("Aoffered")}}},
 				"versions": []m{{"number": 1, "by": h("Bby"), "note": h("Bnote"), "at": h("Bat")}}},
-			[]string{"Atitle", "Aby", "Afrom", "Astate", "Apoints", "Asends", "Apaused", "Alabel", "Avalue", "Adefault", "Aaction", "Aservice", "Achanges", "Bby", "Bnote", "Bat"}},
+			[]string{"Atitle", "Aby", "Afrom", "Astate", "Apoints", "Asends", "Apaused", "Anewer", "Adraft", "Afault", "Alabel", "Avalue", "Adefault", "Aaction", "Aservice", "Achanges", "Aoffered", "Bby", "Bnote", "Bat"}},
 		{[]string{"automations", "versions", "own.a"}, "GET /api/portal/automations/own.a/versions",
 			m{"total": 1, "versions": []m{{"number": 1, "by": h("Aby"), "release": h("Arelease"), "note": h("Anote"), "text": m{"runs": h("Aruns")}}}},
 			[]string{"Aby", "Arelease", "Anote", "Aruns"}},

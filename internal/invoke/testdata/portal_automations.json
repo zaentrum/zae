@@ -727,12 +727,32 @@
                     "path": "text.version"
                   },
                   {
+                    "heading": "NEW",
+                    "path": "text.newer"
+                  },
+                  {
+                    "heading": "DRAFT",
+                    "path": "text.draft"
+                  },
+                  {
                     "heading": "STATE",
                     "path": "text.state"
                   },
                   {
+                    "heading": "FAULT",
+                    "path": "text.fault"
+                  },
+                  {
+                    "heading": "PAUSED BY",
+                    "path": "text.pausedBy"
+                  },
+                  {
                     "heading": "LAST RUN",
                     "path": "text.lastRun"
+                  },
+                  {
+                    "heading": "BEGAN",
+                    "path": "text.began"
                   }
                 ],
                 "items": "automations",
@@ -793,8 +813,32 @@
                     "path": "text.version"
                   },
                   {
+                    "label": "new version",
+                    "path": "text.newer",
+                    "when": {
+                      "path": "text.newer",
+                      "set": true
+                    }
+                  },
+                  {
+                    "label": "draft",
+                    "path": "text.draft",
+                    "when": {
+                      "path": "text.draft",
+                      "set": true
+                    }
+                  },
+                  {
                     "label": "state",
                     "path": "text.state"
+                  },
+                  {
+                    "label": "fault",
+                    "path": "text.fault",
+                    "when": {
+                      "path": "text.fault",
+                      "set": true
+                    }
                   },
                   {
                     "label": "release",
@@ -916,6 +960,10 @@
                   {
                     "heading": "CHANGES",
                     "path": "changes"
+                  },
+                  {
+                    "heading": "OFFERED",
+                    "path": "offered"
                   }
                 ],
                 "items": "text.commands",
@@ -1120,6 +1168,14 @@
                     "path": "showsLine"
                   },
                   {
+                    "heading": "CUT",
+                    "path": "showsCut",
+                    "values": {
+                      "false": "no",
+                      "true": "yes"
+                    }
+                  },
+                  {
                     "heading": "RUN",
                     "path": "run"
                   },
@@ -1162,6 +1218,14 @@
                   {
                     "heading": "SHOWS",
                     "path": "showsLine"
+                  },
+                  {
+                    "heading": "CUT",
+                    "path": "showsCut",
+                    "values": {
+                      "false": "no",
+                      "true": "yes"
+                    }
                   },
                   {
                     "heading": "RUN",
