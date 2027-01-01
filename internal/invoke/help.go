@@ -89,13 +89,20 @@ func (r *run) help() {
 			own = append(own, [2]string{"--all", "every page"})
 		}
 	}
-	if cmd.Output != nil && cmd.Output.File {
+	if file := r.fileOut(); file.Set() {
+		named := "the answer gives it"
+		if file.OfMember() {
+			named = "the command gives it"
+		}
 		own = append(own,
-			[2]string{"--output FILE", "where the file goes: a file, or a folder for the name the answer gives it"},
+			[2]string{"--output FILE", "where the file goes: a file, - for stdout, or a folder for the name " + named},
 			[2]string{"--force", "write over a file that is there already"})
 	}
 	if cmd.Output != nil && cmd.Output.Follow != nil && cmd.Reads() {
 		own = append(own, [2]string{"--follow", "stay, and print what is new until Ctrl-C"})
+	}
+	if cmd.Watch != nil && !cmd.Watch.Always {
+		own = append(own, [2]string{"--follow", "stay, and print each row once until it ends or Ctrl-C"})
 	}
 	if cmd.Wait != nil {
 		own = append(own,

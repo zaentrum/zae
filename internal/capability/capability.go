@@ -68,6 +68,10 @@ type Command struct {
 	// sends one in Idempotency-Key with the command's own call, and makes
 	// that call once more where it got no answer at all.
 	Key bool `json:"key,omitempty"`
+	// Watch reads again until what the command watches has ended, and prints
+	// each row once (members.go). A zae older than it leaves it out of
+	// account: the command answers once, and takes no --follow.
+	Watch *Watch `json:"watch,omitempty"`
 
 	// Unreadable says why zae could not read what the command declares, ""
 	// where it could. Such a command is named and never run: what it
@@ -242,14 +246,14 @@ type TypeToGoOn struct {
 type Output struct {
 	// Items is the path to a table's rows; nil with Columns given, the answer
 	// itself is the rows.
-	Items   *string  `json:"items,omitempty"`
-	Columns []Column `json:"columns,omitempty"`
-	Fields  []Field  `json:"fields,omitempty"`
-	Lines   []Line   `json:"lines,omitempty"`
+	Items   *string `json:"items,omitempty"`
+	Columns Columns `json:"columns,omitempty"`
+	Fields  []Field `json:"fields,omitempty"`
+	Lines   []Line  `json:"lines,omitempty"`
 
 	Sections []Section `json:"sections,omitempty"`
-	// File: the answer is a file to write.
-	File bool `json:"file,omitempty"`
+	// File: the command answers with a file to write (members.go).
+	File FileOut `json:"file,omitempty"`
 	// Follow is what --follow follows.
 	Follow *Follow `json:"follow,omitempty"`
 	// Refusal is RefusalFull where the service's sentence is printed in full
@@ -267,6 +271,9 @@ type Column struct {
 	Path    string            `json:"path"`
 	Format  string            `json:"format,omitempty"`
 	Values  map[string]string `json:"values,omitempty"`
+	// Each is set where the columns are one sentence for each row, and no
+	// column (members.go).
+	Each *string `json:"-"`
 }
 
 // Field is a line of a label and a value.

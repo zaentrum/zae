@@ -56,21 +56,6 @@ func pageMax(p *capability.Page) int {
 	return pageMost
 }
 
-// pagedPart is the part of an output whose table is the paged list: the
-// output itself, or among its sections the last that is a table. nil where
-// there is no output: the answer itself is the list.
-func pagedPart(o *capability.Output) *capability.Output {
-	if o == nil {
-		return nil
-	}
-	for i := len(o.Sections) - 1; i >= 0; i-- {
-		if sec := &o.Sections[i].Output; sec.Items != nil || len(sec.Columns) > 0 {
-			return sec
-		}
-	}
-	return o
-}
-
 // pageOf are the inputs zae fills for one page: how many, and where it
 // starts.
 func pageOf(p *capability.Page, size, printed int, cursor json.RawMessage) map[string]json.RawMessage {
@@ -87,25 +72,22 @@ func pageOf(p *capability.Page, size, printed int, cursor json.RawMessage) map[s
 	return paged
 }
 
-// list runs a command whose answer is a paged list.
-func (r *run) list() int {
-	page, own := r.cmd.Page, &r.cl.own
-	most := pageMax(page)
-	if own.given["limit"] && own.limit > most {
-		return fail(usagef("--limit takes %d at most for %s", most, r.name()))
-	}
-	n := page.Default
+// pageSize is how many rows a page keeps, how many it asks for, and whether
+// it asks for one more than it keeps to know whether there are more.
+func (r *run) pageSize(page *capability.Page, all bool) (n, size int, probe bool) {
+	own, most := &r.cl.own, pageMax(page)
+	n = page.Default
 	if n <= 0 {
 		n = pageDefault
 	}
 	// Without a total and without a cursor, one row more than is printed
 	// says whether there are more.
-	probe := page.Total == "" && page.Next == ""
+	probe = page.Total == "" && page.Next == ""
 	// --all in the largest pages the command declares: the fewest calls. Only
 	// where the page has a size input to ask with; and the row more is asked
 	// for inside the max, as a service that takes no more would answer a page
 	// that looks like the last.
-	if own.all && page.Size != "" && page.Max > 1 {
+	if all && page.Size != "" && page.Max > 1 {
 		n = most
 		if probe && n+1 > page.Max {
 			n = page.Max - 1
@@ -117,11 +99,22 @@ func (r *run) list() int {
 	if n > most {
 		n = most
 	}
-	size := n
+	size = n
 	if probe {
 		size++
 	}
-	part := pagedPart(r.cmd.Output)
+	return n, size, probe
+}
+
+// list runs a command whose answer is a paged list.
+func (r *run) list() int {
+	page, own := r.cmd.Page, &r.cl.own
+	most := pageMax(page)
+	if own.given["limit"] && own.limit > most {
+		return fail(usagef("--limit takes %d at most for %s", most, r.name()))
+	}
+	n, size, probe := r.pageSize(page, own.all)
+	part := r.cmd.Output.Table()
 
 	var (
 		first  *answer

@@ -64,7 +64,9 @@ func (r *run) version2() int {
 	// A file that is there already is written over only with --force: said
 	// before anything is sent, where the line names the file.
 	var dest *destination
-	if r.cmd.Output != nil && r.cmd.Output.File {
+	// With --json, what a file is a member of is printed as it came, and no
+	// file is written.
+	if file := r.fileOut(); file.Set() && !(file.OfMember() && own.json) {
 		if dest, err = r.destination(); err != nil {
 			return fail(err)
 		}
@@ -84,8 +86,12 @@ func (r *run) version2() int {
 	}
 
 	switch {
+	case dest != nil && r.fileOut().OfMember():
+		return r.memberFile(dest)
 	case dest != nil:
 		return r.download(dest)
+	case r.watching():
+		return r.watch()
 	case r.cmd.Page != nil:
 		return r.list()
 	}
@@ -102,7 +108,7 @@ func (r *run) version2() int {
 	}
 	r.print(r.cmd.Output, ans)
 	if own.follow {
-		part := pagedPart(r.cmd.Output)
+		part := r.cmd.Output.Table()
 		return r.follow(part, rowsOf(part, ans.value))
 	}
 	return exitcode.OK
@@ -138,8 +144,9 @@ func (r *run) ownFlagsFit() error {
 			return usagef("%s takes its inputs as flags and arguments of its own, listed by --help; --%s is for a command of version 1", r.name(), flag)
 		}
 	}
-	file := cmd.Output != nil && cmd.Output.File
-	follows := cmd.Output != nil && cmd.Output.Follow != nil
+	out := r.fileOut()
+	file := out.Set()
+	follows := cmd.Output != nil && cmd.Output.Follow != nil || cmd.Watch != nil
 	switch {
 	case (own.given["limit"] || own.given["all"]) && cmd.Page == nil:
 		return usagef("%s is no paged list, and takes neither --limit nor --all", r.name())
@@ -149,6 +156,8 @@ func (r *run) ownFlagsFit() error {
 		return usagef("%s is a list whose call is no read, and zae makes a call again only where it reads: it takes no --all. --limit sets how many rows its one call lists", r.name())
 	case (own.given["output"] || own.given["force"]) && !file:
 		return usagef("%s answers with no file, and takes neither --output nor --force", r.name())
+	case (own.given["output"] || own.given["force"]) && out.OfMember() && own.json:
+		return usagef("--json prints the answer of %s and writes no file: give one of --json and --output", r.name())
 	case own.follow && !follows:
 		return usagef("%s has nothing to follow, and takes no --follow", r.name())
 	case own.wait && cmd.Wait == nil:
@@ -161,6 +170,14 @@ func (r *run) ownFlagsFit() error {
 		return usagef("%s is a paged list, and has nothing to wait for", r.name())
 	}
 	return nil
+}
+
+// fileOut is what the command declares of a file it answers with.
+func (r *run) fileOut() capability.FileOut {
+	if r.cmd.Output == nil {
+		return capability.FileOut{}
+	}
+	return r.cmd.Output.File
 }
 
 // print prints an answer: as it came with --json, else as an output says.
@@ -180,7 +197,7 @@ func (r *run) print(o *capability.Output, ans *answer) {
 // where it has neither: such an answer prints as fields, a label for each
 // value at its top.
 func (r *run) outputOf(own *capability.Output, as string) *capability.Output {
-	if hasPart(own) {
+	if own.HasPart() {
 		return own
 	}
 	if as != "" {

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -38,16 +37,11 @@ type shower struct {
 	rows map[*capability.Output][]any
 }
 
-// hasPart reports whether an output says anything about how to print.
-func hasPart(o *capability.Output) bool {
-	return o != nil && (o.Items != nil || len(o.Columns) > 0 || len(o.Fields) > 0 || len(o.Lines) > 0 || len(o.Sections) > 0)
-}
-
 // show prints an answer as its output says. Without one, a list prints as a
 // table, a column for each value of its first row, and one thing as lines of
 // a label and its value.
 func (s *shower) show(o *capability.Output, v any) {
-	if !hasPart(o) {
+	if !o.HasPart() {
 		s.plain(v)
 		return
 	}
@@ -111,11 +105,18 @@ func rowsOf(o *capability.Output, v any) []any {
 
 // table prints rows under their headings, in capitals as in zae's other
 // tables. Without declared columns there is a column for each value of the
-// first row.
+// first row. Where the columns are a sentence, each row is printed as it, and
+// there are no headings.
 func (s *shower) table(o *capability.Output, rows []any, headings bool) {
-	var cols []capability.Column
+	var cols capability.Columns
 	if o != nil {
 		cols = o.Columns
+	}
+	if text, ok := cols.Sentence(); ok {
+		for _, row := range rows {
+			fmt.Fprintln(s.w, clean(s.filled(text, row, nil, true)))
+		}
+		return
 	}
 	if len(cols) == 0 {
 		if len(rows) == 0 {
@@ -167,14 +168,37 @@ func (s *shower) plain(v any) {
 	}
 }
 
-// inSentence is a place in a sentence's text where a value goes: {<path>},
-// {<path>|<format>} or {input.<name>}.
-var inSentence = regexp.MustCompile(`\{([^{}|]+)(?:\|([^{}]*))?\}`)
+// lineBreaks writes each line break of a value as two characters, \n or \r:
+// in a sentence that is printed for a row, a value that holds several lines is
+// shown as that, and starts no line of its own.
+var lineBreaks = strings.NewReplacer("\r\n", `\n`, "\n", `\n`, "\r", `\r`, "\u0085", `\n`, "\u2028", `\n`, "\u2029", `\n`)
+
+// showingBreaks is a value with the line breaks of its texts written out.
+func showingBreaks(v any) any {
+	switch x := v.(type) {
+	case string:
+		return lineBreaks.Replace(x)
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = showingBreaks(e)
+		}
+		return out
+	}
+	return v
+}
 
 // sentence is a sentence with its values in their places.
 func (s *shower) sentence(line *capability.Line, v any) string {
-	text := inSentence.ReplaceAllStringFunc(line.Text, func(m string) string {
-		parts := inSentence.FindStringSubmatch(m)
+	return clean(s.filled(line.Text, v, line.Values, false))
+}
+
+// filled is a text with its values in their places: {<path>} and
+// {<path>|<format>} of v, and {input.<name>}. With shownBreaks, a line break
+// in a value is written out. Whoever prints it cleans it.
+func (s *shower) filled(template string, v any, values map[string]map[string]string, shownBreaks bool) string {
+	return capability.InSentence.ReplaceAllStringFunc(template, func(m string) string {
+		parts := capability.InSentence.FindStringSubmatch(m)
 		path, format := strings.TrimSpace(parts[1]), strings.TrimSpace(parts[2])
 		if name, ok := strings.CutPrefix(path, "input."); ok {
 			// An input's value as it was given — and a secret's never:
@@ -187,11 +211,17 @@ func (s *shower) sentence(line *capability.Line, v any) string {
 			if one == nil || !one.given {
 				return "—"
 			}
+			if shownBreaks {
+				return lineBreaks.Replace(one.shown)
+			}
 			return one.shown
 		}
-		return cell(at(v, path), format, line.Values[path])
+		value := at(v, path)
+		if shownBreaks {
+			value = showingBreaks(value)
+		}
+		return cell(value, format, values[path])
 	})
-	return clean(text)
 }
 
 // holds reports whether a when holds for an answer and the inputs given. One

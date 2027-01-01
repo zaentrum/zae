@@ -53,6 +53,9 @@ const (
 	// held to: a condition on a plan it has not, or on an input it has not.
 	// Read as if it weren't there, it would be a weaker question, or none.
 	QuestionUnclear
+	// Misdeclared: what the command declares of its output or its watch is
+	// wrong (members.go).
+	Misdeclared
 )
 
 // RuleError is a rule broken, with what the line that says so names.
@@ -65,7 +68,7 @@ type RuleError struct {
 	Input   string // DefaultFilled, SecretInAddress: the input
 	Path    string // LeavesService: the path
 	Read    string // ReadChanges: whose read it is, plan or wait
-	Detail  string // QuestionUnclear: what is declared, after "declares"
+	Detail  string // QuestionUnclear, Misdeclared: what is declared, after "declares"
 }
 
 // Error is the line of the specification's words for the rule, without the
@@ -96,7 +99,7 @@ func (e *RuleError) Error() string {
 		return fmt.Sprintf("%s declares a read for its %s that is neither a GET nor a GraphQL query, and a read changes nothing; nothing was sent", e.subject(), e.Read)
 	case FollowChanges:
 		return fmt.Sprintf("%s declares a stream to follow and is no read: its call is neither a GET nor a GraphQL query, or it asks first. What is followed is called again, so it changes nothing; nothing was sent", e.subject())
-	case QuestionUnclear:
+	case QuestionUnclear, Misdeclared:
 		return fmt.Sprintf("%s declares %s; nothing was sent", e.subject(), e.Detail)
 	}
 	return "the descriptor breaks a rule"
@@ -312,6 +315,14 @@ func (s *Descriptor) CommandRules(c *Command) *RuleError {
 	if c.Output != nil && c.Output.Follow != nil {
 		paths = append(paths, c.Output.Follow.Stream)
 	}
+	if w := c.Watch; w != nil && w.Read != nil {
+		paths = append(paths, w.Read.Path)
+		if w.Read.Path != "" {
+			if err := leaves(w.Read.Path); err != nil {
+				return err
+			}
+		}
+	}
 	for _, p := range c.Params {
 		if (p.Type == "file" || p.Secret) && len(p.Default) > 0 && string(p.Default) != "null" {
 			return &RuleError{Rule: DefaultFilled, Service: s.Service, Command: c.Name, Input: p.Name}
@@ -357,6 +368,9 @@ func (s *Descriptor) CommandRules(c *Command) *RuleError {
 	}
 	if detail := s.unclear(c); detail != "" {
 		return &RuleError{Rule: QuestionUnclear, Service: s.Service, Command: c.Name, Detail: detail}
+	}
+	if detail := s.misdeclared(c); detail != "" {
+		return &RuleError{Rule: Misdeclared, Service: s.Service, Command: c.Name, Detail: detail}
 	}
 	return nil
 }
@@ -421,6 +435,12 @@ func (s *Descriptor) unclear(c *Command) string {
 	if w := c.Wait; w != nil {
 		whens = append(whens, w.Until, w.Failed)
 		borrowed(w.Output, w.As)
+	}
+	if w := c.Watch; w != nil {
+		whens = append(whens, w.Row, w.Until, w.Failed)
+		if w.Read != nil {
+			borrowed(w.Read.Output, w.Read.As)
+		}
 	}
 	for _, w := range whens {
 		if w == nil || w.With == "" {
