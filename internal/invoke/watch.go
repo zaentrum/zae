@@ -32,8 +32,8 @@ import (
 //   - The first reading reads every page. A later one reads pages until one
 //     holds no row but those printed or waited for already, and until it has
 //     met again each row that it still waits for. Where the list grew while it
-//     was read, a row comes twice and is printed once; a row that came in
-//     above the first one read is left for the next reading.
+//     was read, a row comes twice: it is printed once, where it stood last,
+//     so that the order stays.
 //   - Where `until` holds, every page is read once more before zae ends, so
 //     that no row of the end is missed.
 //
@@ -249,12 +249,10 @@ func rowID(key capability.OneOrPath, row any) string {
 func (v *watcher) read(whole bool) (*reading, *call, error) {
 	r, page := v.r, v.page
 	var (
-		first   *answer
-		rows    []any
-		keys    []string
-		onFirst int
-		cursor  json.RawMessage
-		end     bool
+		first  *answer
+		rows   []any
+		cursor json.RawMessage
+		end    bool
 	)
 	seen := map[string]bool{}
 	for pages := 1; ; pages++ {
@@ -294,10 +292,7 @@ func (v *watcher) read(whole bool) (*reading, *call, error) {
 			k := rowID(v.w.Key, row)
 			news = news || !v.printed[k] && !v.pending[k]
 			seen[k] = true
-			rows, keys = append(rows, row), append(keys, k)
-		}
-		if pages == 1 {
-			onFirst = len(got)
+			rows = append(rows, row)
 		}
 		if page == nil {
 			end = true
@@ -325,24 +320,7 @@ func (v *watcher) read(whole bool) (*reading, *call, error) {
 		}
 	}
 
-	// A row that came in above the first one read, while the pages after it
-	// were read, waits for the next reading, which has it in its place.
-	anchor, inFirst := 0, map[string]bool{}
-	for i, k := range keys {
-		if i < onFirst {
-			inFirst[k] = true
-		}
-		if onFirst > 0 && k == keys[0] {
-			anchor = i
-		}
-	}
-	out := &reading{first: first, whole: end}
-	for i, row := range rows {
-		if i >= onFirst && i < anchor && !inFirst[keys[i]] {
-			continue
-		}
-		out.rows = append(out.rows, row)
-	}
+	out := &reading{first: first, rows: rows, whole: end}
 	// A section that is left out has no rows to print.
 	for i := range v.out.Sections {
 		if sec := &v.out.Sections[i]; &sec.Output == v.table && !holds(sec.When, first.value, r.in) {

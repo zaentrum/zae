@@ -238,8 +238,8 @@ func column(out string) string {
 
 // A page that grows while it is read: the rows that shift onto the next page
 // are not printed twice, every page is read, and a row that came in meanwhile
-// is printed by the next reading, after those before it — also where more came
-// in than a page holds.
+// is printed after those before it — also where more came in than a page
+// holds.
 func TestWatchAListThatGrowsWhileItIsRead(t *testing.T) {
 	for _, c := range []struct {
 		name  string
