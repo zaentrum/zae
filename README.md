@@ -118,17 +118,42 @@ declares, and what the portal leaves out — is
   paged: `--limit N` sets how many rows, `--all` follows every page — without
   `--limit` in the largest pages the command declares, where it declares a
   largest. On a command that is no read, `--all` is a usage error, exit `2`.
+- **A sentence for each row.** Where a table's `columns` are a text and no
+  list, each row is printed as that sentence, with no headings. A `{path}` in
+  it is a value of the row, and a line break inside a value is printed as
+  `\n`.
+
+  ```json
+  "output": {"items": "steps", "columns": "{title}: {state}"}
+  ```
+
+  prints `Read the list: done`, one line a step.
 - **A file out** goes to `--output FILE`, written beside it to a name of its
   own that ends `.part` and renamed once the answer ended whole; `--force`
   writes over a file that is there. Into a folder, or on a terminal without
-  `--output`, it takes the name the answer gives — as a name only. Without
-  `--output` and without a terminal it goes to stdout.
-- **No answer is cut.** A file is written whole, whatever its length. What
-  zae holds in memory it reads to a bound, and past it the command fails with
-  the line that names the bound, exit `1`: 64 MiB of an answer that is no
-  file, 1 MiB of one event of a stream, and with `--all` 1,000 pages or
-  100,000 rows. A list that goes on past those is printed as far as it was
-  read, and the line, on stderr, says that it is not the whole list.
+  `--output`, it takes the name the answer or the command gives — as a name
+  only. Without `--output` and without a terminal it goes to stdout, and with
+  `--output -` it goes there also on a terminal.
+- **A file that is a member of the answer.** The command names the text of its
+  JSON answer that is the file, and the file's name, in which `{path}` is a
+  value of the answer and `{input.name}` one given on the line.
+
+  ```json
+  "output": {"file": {"member": "code", "name": "{input.name}.yaml"}}
+  ```
+
+  `zae sample export nightly --output .` writes `nightly.yaml`. With
+  `--json` the answer is printed as it came and no file is written. On a
+  terminal, `--output -` prints the text with its control characters as
+  spaces.
+- **No answer is cut.** An answer that is a file is written whole, whatever
+  its length. What zae holds in memory it reads to a bound, and past it the
+  command fails with the line that names the bound, exit `1`: 64 MiB of an
+  answer that is read whole — one whose member is the file too, and then
+  nothing is written —, 1 MiB of one event of a stream, and with `--all` or a
+  watch 1,000 pages or 100,000 rows. `--all` prints a list that goes on past
+  those as far as it was read, and the line, on stderr, says that it is not
+  the whole list.
 - **A file in** is read from the path typed for it, or from stdin for `-`,
   and named with its size before it is sent.
 - **A secret** never goes on the command line: `--password` alone asks for it
@@ -150,6 +175,37 @@ declares, and what the portal leaves out — is
   answer. A stream
   that breaks is opened again. Where it ends at once — within 5 seconds,
   before an event — five times in a row, zae gives up, with exit `1`.
+- **A command that watches** reads again until what it watches has ended, and
+  prints each row of its list once: with `--follow`, or without it where the
+  command says `always`.
+
+  ```json
+  "watch": {
+    "key": "path",
+    "row": {"path": "state", "not": "waiting"},
+    "until": {"path": "run.state", "not": "running"},
+    "failed": {"path": "run.state", "is": "failed"},
+    "every": "5s"
+  }
+  ```
+
+  reads the command's own call, a read, every 5 seconds (1 second to 1 minute).
+  A row is told from another by the value at `key`, and is printed once, in the
+  state of the first reading where `row` holds: a later change to it is not
+  printed, and a row where `row` never holds is not printed. The rows of a
+  reading are printed oldest first, from a list that holds its newest first.
+  When `until` holds, every page is read once more, and zae ends: exit `1`
+  where `failed` holds too. A `read` (`{"path": "/runs/{answer.run.id}"}`) is
+  what is read again after a command that is no read.
+
+  Only reads are made again, and none carries a key. A reading that gets no
+  answer, one that is no JSON, or a `404` without a sentence, `408`, `429` or a
+  `5xx`, is made again for 2 minutes, then zae ends with `undetermined`, exit
+  `4`. Any other refusal
+  ends the watching at once, as does a sign-in that can't be renewed. Ctrl-C
+  ends the watching and sends nothing: what is watched goes on. With `--json`
+  each line is one document: each row once, and last the answer that ended the
+  watching — after a `read`, the command's own answer comes first.
 
 What the document describes is a call zae makes with your bearer, so zae
 holds every command to the rules whoever wrote the document:
